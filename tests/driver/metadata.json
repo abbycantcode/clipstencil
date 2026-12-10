@@ -1,0 +1,6 @@
+{
+  "uuid": "screenshotter-test@local",
+  "name": "Clipstencil test fixture",
+  "description": "Synthetic scene and input for an isolated test session.",
+  "shell-version": ["46"]
+}

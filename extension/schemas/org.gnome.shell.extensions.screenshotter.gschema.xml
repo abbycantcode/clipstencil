@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.screenshotter"
+          path="/org/gnome/shell/extensions/screenshotter/">
+    <key name="capture-shortcut" type="as">
+      <default><![CDATA[['<Control>Print']]]></default>
+      <summary>Open the screenshot redaction overlay</summary>
+    </key>
+    <key name="save-directory" type="s">
+      <default>''</default>
+      <summary>Absolute save directory</summary>
+      <description>An empty setting uses the Screenshots folder inside Pictures.</description>
+    </key>
+    <key name="filename-prefix" type="s">
+      <default>''</default>
+      <summary>Screenshot filename prefix</summary>
+      <description>An empty setting uses Screenshot before the timestamp.</description>
+    </key>
+    <key name="clipboard-shortcuts" type="b">
+      <default>true</default>
+      <summary>Allow keyboard copy inside the editor</summary>
+    </key>
+  </schema>
+</schemalist>

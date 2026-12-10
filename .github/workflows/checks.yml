@@ -1,0 +1,28 @@
+name: Checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gnome-shell gjs gir1.2-gdkpixbuf-2.0 gir1.2-rsvg-2.0 libglib2.0-bin
+      - name: Run tests
+        run: |
+          gjs -m tests/png.js
+          gjs -m tests/marks.js
+      - name: Build extension ZIP
+        run: |
+          tools/package.sh
+          cd dist
+          sha256sum -c screenshotter@local.shell-extension.zip.sha256
+          unzip -tq screenshotter@local.shell-extension.zip
