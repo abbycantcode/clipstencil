@@ -35,6 +35,10 @@ The editor holds the original capture in memory. On export it replaces redacted 
 Hover over an icon or focus it with **Tab** to see its name and shortcut.
 Open **More tools** for the full set. The color chip opens **Style** when the active tool or selected mark supports it.
 
+Press **Enter** after typing a label, then drag it into place. Shapes, lines, arrows, and curves are also selected after you draw them. Use **V** to move any existing mark. Arrow keys nudge the selected mark by 1 px, or 10 px with **Shift**.
+
+Choose **General Sans**, **Serif**, or **Monospace** under **Style** for text. General Sans is the default and uses the system sans-serif when the font is unavailable. You can install General Sans from [Fontshare](https://www.fontshare.com/fonts/general-sans).
+
 | Key | Tool | What it does |
 | --- | --- | --- |
 | V | Select | Move a mark, drag its handles, or delete it with Delete. Press F2 to edit a selected label. |

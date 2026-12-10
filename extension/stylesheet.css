@@ -149,6 +149,15 @@
     font-weight: 600;
 }
 
+.screenshotter-fonts {
+    spacing: 3px;
+}
+
+.screenshotter-fonts .screenshotter-text-button {
+    padding: 0 8px;
+    min-height: 26px;
+}
+
 .screenshotter-hint {
     border-radius: 5px;
     padding: 4px 7px;

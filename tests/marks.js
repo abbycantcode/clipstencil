@@ -1,5 +1,6 @@
 import GdkPixbuf from 'gi://GdkPixbuf';
-import {renderPixbuf, markSvg, remapMark, bendPoint, markHitsCrop, markContains, snapEndpoint} from '../extension/marks.js';
+import {renderPixbuf, markSvg, remapMark, bendPoint, markBounds, markHitsCrop, markContains,
+    snapEndpoint, textFont} from '../extension/marks.js';
 import {flattenPixbuf} from '../extension/png.js';
 
 function check(condition, message) {
@@ -32,6 +33,17 @@ for (const tool of ['pen', 'highlighter', 'line', 'arrow', 'curve', 'rectangle',
 }
 check(markSvg(make('text', {text: '<image/> & label'})).includes('&lt;image/&gt; &amp; label'),
     'Labels must be escaped');
+const label = make('text', {text: 'iiiiiiii', points: [[20, 20]]});
+check(textFont(label).label === 'General Sans', 'General Sans must be the default label font');
+const monoLabel = {...label, font: 'mono'};
+const serifLabel = {...label, font: 'serif'};
+check(markBounds(monoLabel).right > markBounds(serifLabel).right,
+    'Label bounds must follow the glyphs in the chosen font');
+const movedLabel = remapMark(monoLabel, (x, y) => [x + 15, y + 25]);
+check(markBounds(movedLabel).right === markBounds(monoLabel).right + 15,
+    'Translated labels must carry their measured bounds');
+check(!markContains(movedLabel, [20, 32]) && markContains(movedLabel, [42, 54]),
+    'A moved label must be hit-tested at its new position');
 check(bendPoint([0, 0], [100, 0])[1] !== 0, 'Curves need a visible initial bend');
 check(remapMark(make('line'), (x, y) => [x + 20, y + 10]).points[0][0] === 32,
     'Move must translate mark points');
