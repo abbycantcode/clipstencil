@@ -1,6 +1,7 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -10,6 +11,7 @@ const XML = `<node><interface name="local.Screenshotter.Test">
   <method name="Key"><arg type="u" direction="in"/><arg type="b" direction="in"/></method>
   <method name="Move"><arg type="d" direction="in"/><arg type="d" direction="in"/></method>
   <method name="Button"><arg type="b" direction="in"/></method>
+  <method name="Cursor"><arg type="s" direction="out"/></method>
   <method name="ToolCenter"><arg type="s" direction="in"/><arg type="d" direction="out"/><arg type="d" direction="out"/></method>
   <method name="WindowTitles"><arg type="as" direction="out"/></method>
   <method name="SeedClipboard"/>
@@ -25,6 +27,11 @@ export default class TestFixture extends Extension {
         this.keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
         this.pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
         this.headless = GLib.getenv('SCREENSHOTTER_TEST_HEADLESS') === '1';
+        this.setCursor = global.display.set_cursor;
+        global.display.set_cursor = cursor => {
+            this.cursor = cursor;
+            this.setCursor.call(global.display, cursor);
+        };
         this.background = new St.Widget({
             x: 40, y: 80, width: 500, height: 340,
             style: 'background-color: #20a0e0;',
@@ -45,6 +52,10 @@ export default class TestFixture extends Extension {
         Main.overview.hide();
         this.background.set_style(changed
             ? 'background-color: #e0d020;' : 'background-color: #20a0e0;');
+    }
+
+    Cursor() {
+        return Object.keys(Meta.Cursor).find(name => Meta.Cursor[name] === this.cursor) ?? '';
     }
 
     Key(key, pressed) {
@@ -106,6 +117,7 @@ export default class TestFixture extends Extension {
     }
 
     disable() {
+        global.display.set_cursor = this.setCursor;
         this.object.unexport();
         Gio.DBus.session.unown_name(this.nameId);
         this.background.destroy();
