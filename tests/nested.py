@@ -196,10 +196,26 @@ def annotation_toolbar():
 def toolbar_controls():
     selected_with_sentinel()
     before = files()
+    cursor_over = call("ToolCenter", "s", "Redact")
+    call("Move", "dd", *cursor_over)
+    wait_for(lambda: call("Cursor") == "DEFAULT")
+    call("Move", "dd", 135, 155)
+    wait_for(lambda: call("Cursor") == "CROSSHAIR")
+    key(ord("t"))
+    wait_for(lambda: call("Cursor") == "IBEAM")
+    key(ord("v"))
+    wait_for(lambda: call("Cursor") == "DEFAULT")
     key(0xFFC1)  # F4
     assert call("ToolCenter", "s", "Rectangle") == (-1, -1), "Hidden toolbar still receives input"
     key(0xFFC1)
-    for name in ("Rectangle", "Blue", "Thick stroke", "Fill shape"):
+    assert call("ToolCenter", "s", "Ellipse") == (-1, -1), "Secondary tools should start hidden"
+    click(call("ToolCenter", "s", "More tools"))
+    assert min(call("ToolCenter", "s", "Ellipse")) >= 0, "Tool menu did not open"
+    click(call("ToolCenter", "s", "Ellipse"))
+    assert call("ToolCenter", "s", "Ellipse") == (-1, -1), "Tool menu should close after choosing a tool"
+    click(call("ToolCenter", "s", "Rectangle"))
+    assert call("ToolCenter", "s", "Blue") == (-1, -1), "Style controls should start hidden"
+    for name in ("Style", "Blue", "Thick stroke", "Fill shape"):
         point = call("ToolCenter", "s", name)
         assert min(point) >= 0, f"Missing toolbar control: {name}"
         click(point)
@@ -211,7 +227,7 @@ def toolbar_controls():
     image = load_png(output.read_bytes())
     assert image.getpixel((40, 40)) == (98, 160, 234), "Fill or swatch click did not apply"
     assert clipboard(TEXT) == b"test clipboard"
-    print("Toolbar: hide, reveal, tool, swatch, stroke, fill, undo, redo and Save PNG passed.")
+    print("Toolbar: cursor changes, hide, reveal, tool menu, style panel, undo, redo and Save PNG passed.")
 
 
 def crop_and_prefix():

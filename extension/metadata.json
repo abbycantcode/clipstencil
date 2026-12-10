@@ -4,5 +4,5 @@
   "description": "Freeze a screen region with Ctrl+Print, draw annotations and redact sensitive details, then save a PNG or copy it to the clipboard. Screen captures stay in memory until export.",
   "shell-version": ["46"],
   "settings-schema": "org.gnome.shell.extensions.screenshotter",
-  "version": 3
+  "version": 4
 }

@@ -8,196 +8,157 @@
 }
 
 .screenshotter-object-selection {
-    border: 1px dashed #bccafa;
+    border: 1px dashed #b7ddca;
 }
 
 .screenshotter-handle {
-    background-color: #eff1ff;
-    border: 1px solid #464d72;
+    background-color: #edf5f0;
+    border: 1px solid #344c41;
     border-radius: 4px;
+}
+
+.screenshotter-toolbar,
+.screenshotter-hint,
+.screenshotter-text-entry {
+    color: #edf1ee;
+    background-color: #252829;
+    border: 1px solid #555d59;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32);
 }
 
 .screenshotter-toolbar {
     font-size: 10pt;
-    color: #f4f3f6;
-    background-color: #28292e;
-    border: 1px solid #55565e;
-    border-radius: 13px;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+    border-radius: 10px;
+    padding: 4px;
+    spacing: 4px;
+}
+
+.screenshotter-prompt,
+.screenshotter-dock,
+.screenshotter-styles {
+    spacing: 5px;
 }
 
 .screenshotter-prompt {
-    padding: 8px 12px;
-    spacing: 10px;
+    padding-left: 7px;
     font-weight: 600;
 }
 
-.screenshotter-keycap {
-    padding: 1px 5px;
-    border: 1px solid #616169;
-    border-radius: 4px;
-    color: #d0d0d6;
-    font-size: 9pt;
+.screenshotter-prompt StLabel {
+    margin-right: 4px;
 }
 
-.screenshotter-shelf {
-    padding: 7px;
-    spacing: 2px;
-}
-
-.screenshotter-tool-group, .screenshotter-output {
-    spacing: 2px;
+.screenshotter-group {
+    spacing: 1px;
 }
 
 .screenshotter-divider {
     width: 1px;
     height: 16px;
-    margin: 0 4px;
-    background-color: #505158;
+    margin: 0 3px;
+    background-color: #505854;
+}
+
+.screenshotter-panels {
+    padding: 3px;
+    spacing: 3px;
+    background-color: #2d3230;
+    border-radius: 6px;
+}
+
+.screenshotter-notice {
+    padding: 4px 6px;
+    color: #e0e8e2;
 }
 
 .screenshotter-button {
     padding: 0;
     border: 1px solid transparent;
-    border-radius: 7px;
-    color: #e1e0e6;
-    background-color: transparent;
+    border-radius: 5px;
+    color: #e0e8e2;
 }
 
-.screenshotter-icon-button {
-    width: 31px;
-    height: 31px;
+.screenshotter-icon-button,
+.screenshotter-swatch {
+    width: 29px;
+    height: 30px;
+}
+
+.screenshotter-compact .screenshotter-icon-button,
+.screenshotter-compact .screenshotter-swatch {
+    width: 26px;
 }
 
 .screenshotter-button:hover {
-    background-color: #44454d;
+    background-color: #3d4641;
     color: #ffffff;
 }
 
 .screenshotter-button:active {
-    background-color: #535560;
+    background-color: #47574e;
 }
 
 .screenshotter-button:checked {
-    color: #eef0ff;
-    background-color: #484f70;
-    border-color: #737fa8;
+    color: #d8f0e1;
+    background-color: #3b5147;
+    border-color: #698578;
 }
 
 .screenshotter-button:focus {
-    border-color: #d7deff;
-}
-
-.screenshotter-footer {
-    padding: 6px 8px 7px 12px;
-    border-top: 1px solid #48494f;
-    spacing: 12px;
-}
-
-.screenshotter-title {
-    font-weight: 600;
-    font-size: 10pt;
-    color: #f4f3f6;
-}
-
-.screenshotter-detail {
-    font-size: 9pt;
-    color: #bcbcc6;
+    border-color: #cce9da;
 }
 
 .screenshotter-save {
-    background-color: #c3ccfa;
-    border-radius: 7px;
-    color: #24283c;
-    font-weight: bold;
-    padding: 0 12px;
+    background-color: #b7dcca;
+    color: #182a22;
+    font-weight: 700;
+    padding: 0 11px;
     margin: 0 3px;
 }
 
-.screenshotter-save:hover, .screenshotter-save:focus {
-    background-color: #d6dcff;
-    color: #202438;
-}
-
-.screenshotter-save:active {
-    background-color: #afbbed;
+.screenshotter-save:hover,
+.screenshotter-save:focus {
+    background-color: #d0ecde;
+    color: #182a22;
 }
 
 .screenshotter-button:insensitive {
-    color: #8d8d98;
+    color: #899590;
 }
 
 .screenshotter-save:insensitive {
-    background-color: #393a41;
-    color: #a6a6b1;
-}
-
-.screenshotter-styles {
-    padding: 2px 10px 7px 10px;
-    spacing: 5px;
-}
-
-.screenshotter-swatches, .screenshotter-strokes {
-    spacing: 2px;
-}
-
-.screenshotter-color, .screenshotter-width {
-    width: 25px;
-    height: 25px;
-}
-
-.screenshotter-color {
-    border-radius: 14px;
-}
-
-.screenshotter-color:checked {
-    border-color: #efeff8;
-    background-color: transparent;
+    background-color: #333a36;
+    color: #9faea6;
 }
 
 .screenshotter-chip {
-    width: 15px;
-    height: 15px;
-    border: 1px solid rgba(255, 255, 255, 0.35);
-    border-radius: 9px;
+    width: 14px;
+    height: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.40);
+    border-radius: 8px;
 }
 
 .screenshotter-line {
-    width: 16px;
+    width: 14px;
     border-radius: 4px;
-    background-color: #e6e6ef;
+    background-color: #e0e8e2;
 }
 
-.screenshotter-fill {
-    padding: 0 8px;
+.screenshotter-text-button {
+    padding: 0 7px;
     font-weight: 600;
 }
 
-.screenshotter-fill-label {
-    spacing: 5px;
-}
-
-.screenshotter-fill-sample {
-    width: 8px;
-    height: 8px;
-    border: 1px solid #d0d0d6;
-    border-radius: 2px;
-}
-
-.screenshotter-narrow .screenshotter-shelf, .screenshotter-style-options {
-    spacing: 5px;
-}
-
-.screenshotter-narrow .screenshotter-footer {
-    spacing: 4px;
+.screenshotter-hint {
+    border-radius: 5px;
+    padding: 4px 7px;
+    font-size: 9pt;
 }
 
 .screenshotter-text-entry {
-    border: 2px solid #bccafa;
-    border-radius: 8px;
+    border: 2px solid #b7ddca;
+    border-radius: 7px;
     padding: 6px 9px;
-    color: #f4f3f6;
-    background-color: #28292e;
-    selection-background-color: #484f70;
+    selection-background-color: #3d584a;
     selected-color: #ffffff;
 }

@@ -2,7 +2,7 @@
 
 Capture a region, redact sensitive details, and add annotations before saving a PNG. Clipstencil runs inside GNOME Shell and works for bug reports, support tickets, and documentation.
 
-![Clipstencil editing a sample settings screen with two black redactions and a rectangle annotation.](docs/images/editor.png)
+![Clipstencil editing a sample settings screen with two black redactions and an ellipse annotation.](docs/images/editor.png)
 
 Requires GNOME Shell 46 on Wayland. Tested on Ubuntu 24.04.
 
@@ -33,6 +33,7 @@ Clipstencil was previously called Screenshotter. It uses the same extension ID a
 The editor holds the original capture in memory. On export it replaces redacted pixels with opaque black and produces a single flattened PNG.
 
 Hover over an icon or focus it with **Tab** to see its name and shortcut.
+Open **More tools** for the full set. The color chip opens **Style** when the active tool or selected mark supports it.
 
 | Key | Tool | What it does |
 | --- | --- | --- |
