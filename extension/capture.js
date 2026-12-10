@@ -1,0 +1,716 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
+import St from 'gi://St';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+import {bendPoint, isShape, markBounds, markContains, markHandles, markHitsCrop, paintMarks,
+    rectBetween, remapMark, renderPixbuf, resizeMark, snapEndpoint, TOOLS} from './marks.js';
+import {encodePng, flattenPixbuf, pixelBounds, pixelRedactions} from './png.js';
+import {Toolbar} from './toolbar.js';
+
+const TITLE = 'Clipstencil';
+const MAX_HISTORY = 64;
+const DEFAULT_STYLE = {color: '#ed333b', width: 4, fill: false};
+const PADDING = 10;
+
+function dimensions(rect) {
+    return [rect.right - rect.left, rect.bottom - rect.top];
+}
+
+function place(actor, rect) {
+    actor.set_position(rect.left, rect.top);
+    actor.set_size(...dimensions(rect));
+}
+
+function clamp(value, start, end) {
+    return Math.min(end, Math.max(start, value));
+}
+
+function within([x, y], bounds, margin = 0) {
+    return x >= bounds.left - margin && x <= bounds.right + margin
+        && y >= bounds.top - margin && y <= bounds.bottom + margin;
+}
+
+function hasInk(layer) {
+    const width = layer.get_width() * 4;
+    const stride = layer.get_rowstride();
+    const pixels = layer.get_pixels();
+    for (let row = 0; row < layer.get_height() * stride; row += stride) {
+        for (let offset = 3; offset < width; offset += 4) {
+            if (pixels[row + offset])
+                return true;
+        }
+    }
+    return false;
+}
+
+async function savePng(bytes, directory, prefix, cancellable) {
+    const pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES)
+        ?? GLib.get_home_dir();
+    const path = directory || GLib.build_filenamev([pictures, 'Screenshots']);
+    if (!GLib.path_is_absolute(path))
+        throw new Error('Set an absolute screenshot folder path');
+    if (GLib.mkdir_with_parents(path, 0o700) !== 0)
+        throw new Error('Could not open the screenshot folder');
+    const folder = Gio.File.new_for_path(path);
+    const time = GLib.DateTime.new_now_local().format('%Y-%m-%d %H-%M-%S');
+    const id = GLib.uuid_string_random().slice(0, 8);
+    const label = [...prefix.replace(/[/\\\u0000-\u001f\u007f]/g, '-').trim()].slice(0, 36).join('') || 'Screenshot';
+    const file = folder.get_child(`${label} ${time} ${id}.png`);
+    await new Promise((resolve, reject) => {
+        file.replace_contents_bytes_async(bytes, null, false, Gio.FileCreateFlags.PRIVATE,
+            cancellable, (source, result) => {
+                try {
+                    source.replace_contents_finish(result);
+                    resolve();
+                } catch (error) {
+                    reject(error);
+                }
+            });
+    });
+    return file;
+}
+
+export class CaptureSession {
+    constructor(settings, onClose) {
+        this._settings = settings;
+        this._onClose = onClose;
+        this._cancellable = new Gio.Cancellable();
+        this._marks = [];
+        this._undo = [];
+        this._redo = [];
+        this._selected = -1;
+        this._tool = 'redact';
+        this._style = {...DEFAULT_STYLE};
+        this._monitorSignal = Main.layoutManager.connect('monitors-changed', () => this.destroy());
+        this._sessionSignal = Main.sessionMode.connect('updated', () => {
+            if (Main.sessionMode.isLocked)
+                this.destroy();
+        });
+    }
+
+    async open() {
+        const [content, scale] = await new Shell.Screenshot().screenshot_stage_to_content();
+        if (this._cancellable.is_cancelled())
+            return;
+        if (!content || !Number.isFinite(scale) || scale <= 0)
+            throw new Error('Could not freeze the screen');
+
+        const [width, height] = global.stage.get_size();
+        this._screen = {left: 0, top: 0, right: width, bottom: height};
+        this._texture = content.get_texture();
+        this._imageWidth = this._texture.get_width();
+        this._imageHeight = this._texture.get_height();
+        this._scaleX = this._imageWidth / width;
+        this._scaleY = this._imageHeight / height;
+        this._scale = scale;
+        this._overlay = new St.Widget({
+            name: 'screenshotter-overlay', accessible_name: 'Screenshot editor',
+            reactive: true, can_focus: true, layout_manager: new Clutter.FixedLayout(),
+        });
+        place(this._overlay, this._screen);
+        Main.layoutManager.uiGroup.add_child(this._overlay);
+        const backdrop = new St.Widget({content});
+        this._overlay.add_child(backdrop);
+        place(backdrop, this._screen);
+
+        this._shades = Array.from({length: 4}, () => this._addActor('screenshotter-shade'));
+        this._outline = this._addActor('screenshotter-selection');
+        this._preview = new St.DrawingArea({visible: false});
+        this._overlay.add_child(this._preview);
+        this._preview.connect('repaint', () => this._paint());
+        this._selection = this._addActor('screenshotter-object-selection');
+        this._handles = Array.from({length: 3}, () => this._addActor('screenshotter-handle'));
+        this._canvas = new St.Widget({reactive: true});
+        place(this._canvas, this._screen);
+        this._overlay.add_child(this._canvas);
+
+        this._toolbar = new Toolbar({
+            tool: id => this._changeTool(id),
+            style: change => this._changeStyle(change),
+            fill: () => this._toggleFill(),
+            undo: () => this._restore(this._undo, this._redo),
+            redo: () => this._restore(this._redo, this._undo),
+            save: () => this._export(true, false),
+            copy: () => this._export(false, true),
+            cancel: () => this.destroy(),
+        }, this._settings.get_boolean('clipboard-shortcuts'));
+        this._overlay.add_child(this._toolbar.actor);
+        this._toolbar.actor.connect('notify::hover', actor => {
+            if (!this._cancellable.is_cancelled())
+                global.display.set_cursor(actor.hover ? Meta.Cursor.DEFAULT : Meta.Cursor.CROSSHAIR);
+        });
+
+        Main.layoutManager.emit('system-modal-opened');
+        const grab = Main.pushModal(this._overlay, {actionMode: Shell.ActionMode.SYSTEM_MODAL});
+        if (grab.get_seat_state() !== Clutter.GrabState.ALL) {
+            Main.popModal(grab);
+            throw new Error('Could not take focus for the capture overlay');
+        }
+        this._grab = grab;
+        this._overlay.grab_key_focus();
+        global.display.set_cursor(Meta.Cursor.CROSSHAIR);
+        this._overlay.connect('key-press-event', (_actor, event) => this._onKey(event));
+        this._overlay.connect('captured-event', (_actor, event) => this._textKey(event));
+        this._canvas.connect('button-press-event', (_actor, event) => this._onPress(event));
+        this._canvas.connect('motion-event', (_actor, event) => this._onMotion(event));
+        this._canvas.connect('button-release-event', (_actor, event) => this._onRelease(event));
+        this._refresh();
+    }
+
+    _addActor(styleClass) {
+        const actor = new St.Widget({style_class: styleClass, visible: false});
+        this._overlay.add_child(actor);
+        return actor;
+    }
+
+    _record(marks, crop = this._crop) {
+        this._undo.push({marks: this._marks, crop: this._crop});
+        if (this._undo.length > MAX_HISTORY)
+            this._undo.shift();
+        this._redo = [];
+        this._marks = marks;
+        this._crop = crop;
+    }
+
+    _restore(from, to) {
+        if (!from.length || this._gesture || this._textEntry || this._exporting)
+            return;
+        to.push({marks: this._marks, crop: this._crop});
+        const {marks, crop} = from.pop();
+        this._marks = marks;
+        this._crop = crop;
+        this._selected = -1;
+        this._overlay.grab_key_focus();
+        this._refresh();
+    }
+
+    _replace(index, mark) {
+        this._record(this._marks.map((item, i) => i === index ? mark : item));
+    }
+
+    _add(mark) {
+        this._record([...this._marks, mark]);
+    }
+
+    _changeTool(tool) {
+        if (this._gesture || this._exporting)
+            return;
+        this._finishText(true, false);
+        this._tool = tool;
+        if (tool !== 'select')
+            this._selected = -1;
+        this._overlay.grab_key_focus();
+        this._refresh();
+    }
+
+    _targetMark() {
+        return this._tool === 'select' ? this._marks[this._selected] : null;
+    }
+
+    _changeStyle(change) {
+        if (this._exporting || this._gesture)
+            return;
+        const mark = this._targetMark();
+        if (mark && mark.tool !== 'redact')
+            this._replace(this._selected, {...mark, ...change});
+        else
+            this._style = {...this._style, ...change};
+        this._overlay.grab_key_focus();
+        this._refresh();
+    }
+
+    _toggleFill() {
+        const mark = this._targetMark();
+        if (isShape(mark?.tool ?? this._tool))
+            this._changeStyle({fill: !(mark ?? this._style).fill});
+    }
+
+    _point(event, limits) {
+        const [x, y] = event.get_coords();
+        return [clamp(x, limits.left, limits.right), clamp(y, limits.top, limits.bottom)];
+    }
+
+    _hit(point) {
+        // Redactions are rendered last, so select the uppermost redaction first.
+        for (const redactions of [true, false]) {
+            for (let index = this._marks.length - 1; index >= 0; index--) {
+                const mark = this._marks[index];
+                if ((mark.tool === 'redact') === redactions && markContains(mark, point))
+                    return index;
+            }
+        }
+        return -1;
+    }
+
+    _onPress(event) {
+        if (event.get_button() !== Clutter.BUTTON_PRIMARY)
+            return Clutter.EVENT_PROPAGATE;
+        if (this._exporting || this._gesture)
+            return Clutter.EVENT_STOP;
+        this._finishText(true, false);
+        this._overlay.grab_key_focus();
+
+        const cropping = !this._crop || this._tool === 'crop';
+        if (!cropping && !within(event.get_coords(), this._crop))
+            return Clutter.EVENT_STOP;
+        const start = this._point(event, cropping ? this._screen : this._crop);
+
+        if (cropping) {
+            this._gesture = {type: 'crop', start, rect: rectBetween(start, start)};
+        } else if (this._tool === 'select') {
+            const current = this._targetMark();
+            const handle = current ? markHandles(current).findIndex(([x, y]) =>
+                Math.hypot(x - start[0], y - start[1]) <= 8) : -1;
+            if (handle >= 0) {
+                this._gesture = {type: 'transform', start, index: this._selected, original: current, handle};
+            } else {
+                this._selected = this._hit(start);
+                if (this._selected >= 0)
+                    this._gesture = {type: 'transform', start, index: this._selected,
+                        original: this._marks[this._selected], handle: -1};
+            }
+        } else if (this._tool === 'text') {
+            const index = this._hit(start);
+            this._openText(start, this._marks[index]?.tool === 'text' ? index : -1);
+        } else if (this._tool === 'step') {
+            const number = this._marks.reduce((largest, mark) =>
+                mark.tool === 'step' ? Math.max(largest, mark.number) : largest, 0) + 1;
+            this._add({tool: 'step', points: [start], number, ...this._style});
+        } else {
+            const freehand = ['pen', 'highlighter'].includes(this._tool);
+            const draft = {tool: this._tool, points: freehand ? [start] : [start, start], ...this._style};
+            this._gesture = {type: freehand ? 'stroke' : 'draw', start, draft};
+        }
+        this._refresh();
+        return Clutter.EVENT_STOP;
+    }
+
+    _updateGesture(event) {
+        const gesture = this._gesture;
+        const end = this._point(event, gesture.type === 'crop' ? this._screen : this._crop);
+        const [x, y] = gesture.start;
+        const dx = end[0] - x;
+        const dy = end[1] - y;
+        if (gesture.type === 'crop') {
+            gesture.rect = rectBetween(gesture.start, end);
+        } else if (gesture.type === 'transform') {
+            if (gesture.handle >= 0) {
+                gesture.draft = resizeMark(gesture.original, gesture.handle, end);
+            } else {
+                const bounds = markBounds(gesture.original);
+                const tx = clamp(dx, this._crop.left - bounds.right + 1, this._crop.right - bounds.left - 1);
+                const ty = clamp(dy, this._crop.top - bounds.bottom + 1, this._crop.bottom - bounds.top - 1);
+                gesture.draft = remapMark(gesture.original, (px, py) => [px + tx, py + ty]);
+            }
+            gesture.changed = Math.hypot(dx, dy) >= 1;
+        } else if (gesture.type === 'stroke') {
+            const points = gesture.draft.points;
+            const last = points.at(-1);
+            if (Math.hypot(end[0] - last[0], end[1] - last[1]) >= 1.5)
+                points.push(end);
+        } else {
+            let final = end;
+            const {tool} = gesture.draft;
+            if (event.get_state() & Clutter.ModifierType.SHIFT_MASK) {
+                if (isShape(tool) || tool === 'redact') {
+                    const length = Math.min(Math.abs(dx), Math.abs(dy));
+                    final = [x + Math.sign(dx) * length, y + Math.sign(dy) * length];
+                } else if (tool === 'line' || tool === 'arrow') {
+                    final = snapEndpoint(gesture.start, end, this._crop);
+                }
+            }
+            gesture.draft.points = [gesture.start, final];
+            if (tool === 'curve') {
+                let control = bendPoint(gesture.start, final);
+                if (!within(control, this._crop))
+                    control = [x + final[0] - control[0], y + final[1] - control[1]];
+                gesture.draft.points.push([
+                    clamp(control[0], this._crop.left, this._crop.right),
+                    clamp(control[1], this._crop.top, this._crop.bottom),
+                ]);
+            }
+        }
+    }
+
+    _onMotion(event) {
+        if (!this._gesture)
+            return Clutter.EVENT_PROPAGATE;
+        this._updateGesture(event);
+        this._updateCanvas();
+        return Clutter.EVENT_STOP;
+    }
+
+    _onRelease(event) {
+        if (!this._gesture || event.get_button() !== Clutter.BUTTON_PRIMARY)
+            return Clutter.EVENT_PROPAGATE;
+        this._updateGesture(event);
+        const {type, rect, index, draft, changed} = this._gesture;
+        this._gesture = null;
+        if (type === 'crop') {
+            if (dimensions(rect).every(value => value >= 2)) {
+                if (this._crop)
+                    this._record(this._marks, rect);
+                else
+                    this._crop = this._initialCrop = rect;
+                this._selected = -1;
+                this._tool = 'redact';
+            }
+        } else if (type === 'transform' && changed && this._validMark(draft)) {
+            this._replace(index, draft);
+        } else if (type !== 'transform' && this._validMark(draft)) {
+            this._add(draft);
+            if (draft.tool === 'curve') {
+                this._tool = 'select';
+                this._selected = this._marks.length - 1;
+            }
+        }
+        this._refresh();
+        return Clutter.EVENT_STOP;
+    }
+
+    _validMark(mark) {
+        if (isShape(mark.tool) || mark.tool === 'redact')
+            return dimensions(markBounds(mark)).every(value => value >= 1);
+        if (mark.points.length === 1)
+            return ['pen', 'highlighter', 'step', 'text'].includes(mark.tool);
+        return mark.points.some(([x, y]) =>
+            Math.hypot(x - mark.points[0][0], y - mark.points[0][1]) >= 1);
+    }
+
+    _openText(point, index) {
+        const original = this._marks[index];
+        this._textDraft = {index, mark: original ?? {tool: 'text', points: [point], ...this._style}};
+        const [x, y] = this._textDraft.mark.points[0];
+        const monitor = this._monitorAt(x, y);
+        const width = Math.min(270, monitor.width - 2 * PADDING);
+        const entry = new St.Entry({
+            style_class: 'screenshotter-text-entry', hint_text: 'Type a label',
+            text: original?.text ?? '', can_focus: true,
+        });
+        this._textEntry = entry;
+        entry.set_width(width);
+        entry.set_position(clamp(x, monitor.x + PADDING, monitor.x + monitor.width - width - PADDING),
+            clamp(y, monitor.y + PADDING, monitor.y + monitor.height - 48));
+        this._overlay.add_child(entry);
+        entry.clutter_text.set_max_length(250);
+        entry.clutter_text.grab_key_focus();
+        entry.clutter_text.set_cursor_position(-1);
+    }
+
+    _textKey(event) {
+        if (!this._textEntry || event.type() !== Clutter.EventType.KEY_PRESS)
+            return Clutter.EVENT_PROPAGATE;
+        const symbol = event.get_key_symbol();
+        if ([Clutter.KEY_Return, Clutter.KEY_KP_Enter, Clutter.KEY_Escape].includes(symbol)) {
+            this._finishText(symbol !== Clutter.KEY_Escape);
+            return Clutter.EVENT_STOP;
+        }
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    _finishText(commit, refresh = true) {
+        if (!this._textEntry)
+            return;
+        const text = this._textEntry.get_text().trim();
+        const {mark, index} = this._textDraft;
+        this._textEntry.destroy();
+        this._textEntry = null;
+        this._textDraft = null;
+        if (commit && text && text !== mark.text) {
+            if (index < 0)
+                this._add({...mark, text});
+            else
+                this._replace(index, {...mark, text});
+        }
+        this._overlay.grab_key_focus();
+        if (refresh)
+            this._refresh();
+    }
+
+    _onKey(event) {
+        if (this._textEntry)
+            return Clutter.EVENT_PROPAGATE;
+        const symbol = event.get_key_symbol();
+        const modifiers = event.get_state();
+        const control = modifiers & Clutter.ModifierType.CONTROL_MASK;
+        const alt = modifiers & Clutter.ModifierType.MOD1_MASK;
+        const shift = modifiers & Clutter.ModifierType.SHIFT_MASK;
+        if ([Clutter.KEY_Tab, Clutter.KEY_ISO_Left_Tab].includes(symbol) && this._crop && !this._hideTools) {
+            const direction = shift ? St.DirectionType.TAB_BACKWARD : St.DirectionType.TAB_FORWARD;
+            this._toolbar.actor.navigate_focus(global.stage.get_key_focus(), direction, true);
+            return Clutter.EVENT_STOP;
+        }
+        if (symbol === Clutter.KEY_Escape && !this._exporting) {
+            this.destroy();
+        } else if (symbol === Clutter.KEY_Return || symbol === Clutter.KEY_KP_Enter) {
+            this._export(true, Boolean(shift && this._settings.get_boolean('clipboard-shortcuts')));
+        } else if (control && [Clutter.KEY_c, Clutter.KEY_C].includes(symbol)) {
+            if (this._settings.get_boolean('clipboard-shortcuts'))
+                this._export(false, true);
+        } else if (control && [Clutter.KEY_z, Clutter.KEY_Z].includes(symbol)) {
+            if (shift)
+                this._restore(this._redo, this._undo);
+            else
+                this._restore(this._undo, this._redo);
+        } else if (control && [Clutter.KEY_y, Clutter.KEY_Y].includes(symbol)) {
+            this._restore(this._redo, this._undo);
+        } else if (this._crop && !control && !alt && !this._exporting && !this._gesture) {
+            const letter = String.fromCharCode(symbol).toLowerCase();
+            const tool = TOOLS.find(([, , key]) => key === letter);
+            if (tool) {
+                this._changeTool(tool[0]);
+            } else if (symbol === Clutter.KEY_F4) {
+                this._hideTools = !this._hideTools;
+                this._refresh();
+            } else if (symbol === Clutter.KEY_F2 && this._targetMark()?.tool === 'text') {
+                this._openText(this._targetMark().points[0], this._selected);
+                this._refresh();
+            } else if (symbol === Clutter.KEY_Delete && this._targetMark()) {
+                this._record(this._marks.filter((_, index) => index !== this._selected));
+                this._selected = -1;
+                this._refresh();
+            } else if (letter === 'f') {
+                this._toggleFill();
+            } else {
+                return Clutter.EVENT_PROPAGATE;
+            }
+        } else {
+            return Clutter.EVENT_PROPAGATE;
+        }
+        return Clutter.EVENT_STOP;
+    }
+
+    _pixelCrop(rect) {
+        return pixelBounds(rect, this._scaleX, this._scaleY, this._imageWidth, this._imageHeight);
+    }
+
+    _hasCropEdit(crop = this._pixelCrop(this._crop)) {
+        const original = this._pixelCrop(this._initialCrop);
+        return Object.keys(original).some(key => original[key] !== crop[key]);
+    }
+
+    _redactions(crop = this._pixelCrop(this._crop)) {
+        return pixelRedactions(this._marks.filter(mark => mark.tool === 'redact').map(markBounds),
+            crop, this._scaleX, this._scaleY, this._imageWidth, this._imageHeight);
+    }
+
+    _canExport() {
+        return Boolean(this._crop && (this._hasCropEdit() || this._redactions().length
+            || this._marks.some(mark => mark.tool !== 'redact' && markHitsCrop(mark, this._crop))));
+    }
+
+    _refresh(message = '') {
+        if (!this._overlay)
+            return;
+        const target = this._targetMark();
+        const count = this._crop ? this._redactions().length : 0;
+        const tool = TOOLS.find(([id]) => id === this._tool)?.[1];
+        const size = this._crop ? dimensions(this._pixelCrop(this._crop)).join(' × ') + ' px' : '';
+        const detail = [size, count ? `${count} ${count === 1 ? 'redaction' : 'redactions'}` : '']
+            .filter(Boolean).join('  ·  ');
+        const title = this._textEntry ? 'Enter to place label'
+            : this._tool === 'crop' ? 'Drag a new crop'
+            : target?.tool === 'text' ? 'F2 to edit text' : tool;
+        this._toolbar.update({
+            active: Boolean(this._crop), tool: this._tool, style: target ?? this._style,
+            target: target?.tool ?? this._tool, canExport: this._canExport(),
+            canUndo: this._undo.length > 0, canRedo: this._redo.length > 0,
+            busy: this._exporting, title, detail, message,
+        });
+        this._toolbar.actor.visible = !this._hideTools || Boolean(message);
+        this._positionToolbar();
+        this._updateCanvas();
+    }
+
+    _updateCanvas() {
+        const {right: width, bottom: height} = this._screen;
+        const region = this._gesture?.rect ?? this._crop ?? {left: 0, top: 0, right: 0, bottom: 0};
+        const {left, top, right, bottom} = region;
+        const shades = [
+            {left: 0, top: 0, right: width, bottom: top},
+            {left: 0, top: bottom, right: width, bottom: height},
+            {left: 0, top, right: left, bottom}, {left: right, top, right: width, bottom},
+        ];
+        for (const [index, shade] of this._shades.entries()) {
+            place(shade, shades[index]);
+            shade.show();
+        }
+        this._outline.visible = Boolean(this._crop ?? this._gesture?.rect);
+        place(this._outline, region);
+
+        this._preview.visible = dimensions(region).every(value => value >= 1);
+        if (this._preview.visible) {
+            place(this._preview, region);
+            if (!this._repaintId) {
+                this._repaintId = GLib.idle_add(GLib.PRIORITY_HIGH_IDLE, () => {
+                    this._repaintId = 0;
+                    this._preview.queue_repaint();
+                    return GLib.SOURCE_REMOVE;
+                });
+            }
+        }
+
+        const selected = this._gesture?.type === 'transform' ? this._gesture.draft ?? this._targetMark()
+            : this._targetMark();
+        this._selection.visible = Boolean(selected && !this._textEntry);
+        if (this._selection.visible)
+            place(this._selection, markBounds(selected));
+        const handles = selected && !this._textEntry ? markHandles(selected) : [];
+        for (const [index, handle] of this._handles.entries()) {
+            const point = handles[index];
+            handle.visible = Boolean(point && within(point, region));
+            if (handle.visible)
+                place(handle, {left: point[0] - 4, top: point[1] - 4, right: point[0] + 4, bottom: point[1] + 4});
+        }
+    }
+
+    _paint() {
+        const context = this._preview.get_context();
+        try {
+            const [width, height] = this._preview.get_surface_size();
+            const crop = this._gesture?.rect ?? this._crop;
+            if (!crop || width < 1 || height < 1)
+                return;
+            const draft = this._gesture?.draft;
+            const marks = this._marks.filter((_, index) => index !== this._textDraft?.index
+                && !(draft && this._gesture?.index === index));
+            if (draft)
+                marks.push(draft);
+            if (marks.length)
+                paintMarks(context, marks, crop, width, height);
+        } finally {
+            context.$dispose();
+        }
+    }
+
+    _monitorAt(x, y) {
+        return Main.layoutManager.monitors.find(monitor =>
+            x >= monitor.x && x < monitor.x + monitor.width
+            && y >= monitor.y && y < monitor.y + monitor.height)
+            ?? Main.layoutManager.primaryMonitor;
+    }
+
+    _positionToolbar() {
+        const toolbar = this._toolbar.actor;
+        const crop = this._crop;
+        const [pointerX, pointerY] = global.get_pointer();
+        const monitor = crop
+            ? this._monitorAt((crop.left + crop.right) / 2, (crop.top + crop.bottom) / 2)
+            : this._monitorAt(pointerX, pointerY);
+        const left = monitor.x + PADDING;
+        const top = monitor.y + PADDING;
+        const right = monitor.x + monitor.width - PADDING;
+        const bottom = monitor.y + monitor.height - PADDING;
+        this._toolbar.fit(right - left);
+        toolbar.set_width(-1);
+        const [, naturalWidth] = toolbar.get_preferred_width(-1);
+        const width = Math.min(naturalWidth, right - left);
+        toolbar.set_width(width);
+        const [, height] = toolbar.get_preferred_height(width);
+        const centerX = crop ? (crop.left + crop.right) / 2 : monitor.x + monitor.width / 2;
+        let x = clamp(centerX - width / 2, left, right - width);
+        let y = bottom - height;
+
+        if (crop) {
+            if (crop.bottom + PADDING + height <= bottom) {
+                y = crop.bottom + PADDING;
+            } else if (crop.top - PADDING - height >= top) {
+                y = crop.top - PADDING - height;
+            } else if (crop.right + PADDING + width <= right || crop.left - PADDING - width >= left) {
+                x = crop.right + PADDING + width <= right ? crop.right + PADDING : crop.left - PADDING - width;
+                y = clamp((crop.top + crop.bottom - height) / 2, top, bottom - height);
+            }
+        }
+        toolbar.set_position(Math.round(x), Math.round(y));
+    }
+
+    async _render() {
+        const crop = this._pixelCrop(this._crop);
+        const masks = this._redactions(crop);
+        const [w, h] = dimensions(crop);
+        const viewport = {
+            left: crop.left / this._scaleX, top: crop.top / this._scaleY,
+            right: crop.right / this._scaleX, bottom: crop.bottom / this._scaleY,
+        };
+        const annotations = this._marks.filter(mark => mark.tool !== 'redact' && markHitsCrop(mark, viewport));
+        const layer = annotations.length ? renderPixbuf(annotations, viewport, w, h) : null;
+        if (!this._hasCropEdit(crop) && !masks.length && !(layer && hasInk(layer)))
+            return null;
+
+        // GNOME texture readback encodes a PNG in memory. Only the flattened
+        // image is published, with redactions replacing output pixels last.
+        const memory = Gio.MemoryOutputStream.new_resizable();
+        let source;
+        try {
+            source = await Shell.Screenshot.composite_to_stream(this._texture, crop.left, crop.top,
+                w, h, this._scale, null, 0, 0, 1, memory);
+        } finally {
+            memory.close(null);
+        }
+        this._cancellable.set_error_if_cancelled();
+        return encodePng(flattenPixbuf(source, crop, layer, masks), this._cancellable);
+    }
+
+    async _export(save, copy) {
+        if (this._exporting || this._gesture || !this._crop)
+            return;
+        this._finishText(true, false);
+        if (!this._canExport()) {
+            this._refresh('Add a mark or adjust the crop first');
+            return;
+        }
+        this._exporting = true;
+        this._refresh(save ? 'Saving…' : 'Copying…');
+        try {
+            const lockdown = new Gio.Settings({schema_id: 'org.gnome.desktop.lockdown'});
+            if (save && lockdown.get_boolean('disable-save-to-disk'))
+                throw new Error('Saving is disabled by system settings');
+            const bytes = await this._render();
+            this._cancellable.set_error_if_cancelled();
+            if (!bytes) {
+                this._exporting = false;
+                this._refresh('Add a visible mark inside the crop');
+                return;
+            }
+            const file = save ? await savePng(bytes, this._settings.get_string('save-directory'),
+                this._settings.get_string('filename-prefix'), this._cancellable) : null;
+            this._cancellable.set_error_if_cancelled();
+            if (copy)
+                St.Clipboard.get_default().set_content(St.ClipboardType.CLIPBOARD, 'image/png', bytes);
+            this.destroy();
+            Main.notify(TITLE, file
+                ? `${copy ? 'Saved and copied' : 'Saved'} ${file.get_basename()}` : 'Screenshot copied');
+        } catch (error) {
+            if (!this._cancellable.is_cancelled()) {
+                logError(error, 'Clipstencil export failed');
+                this._exporting = false;
+                this._refresh(save ? 'Save failed. Copy or retry.' : 'Copy failed. Try again.');
+            }
+        }
+    }
+
+    destroy() {
+        if (this._cancellable.is_cancelled())
+            return;
+        this._cancellable.cancel();
+        Main.layoutManager.disconnect(this._monitorSignal);
+        Main.sessionMode.disconnect(this._sessionSignal);
+        if (this._repaintId)
+            GLib.Source.remove(this._repaintId);
+        if (this._grab) {
+            Main.popModal(this._grab);
+            global.display.set_cursor(Meta.Cursor.DEFAULT);
+        }
+        this._overlay?.destroy();
+        this._overlay = this._grab = this._texture = this._textEntry = this._textDraft = null;
+        this._gesture = null;
+        this._marks = this._undo = this._redo = [];
+        this._onClose();
+    }
+}

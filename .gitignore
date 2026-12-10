@@ -1,3 +1,4 @@
 /dist/
+/.local/
 gschemas.compiled
 __pycache__/

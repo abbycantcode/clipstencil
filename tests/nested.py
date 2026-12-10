@@ -1,0 +1,297 @@
+import base64
+import io
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+from gi.repository import Gio, GLib
+from PIL import Image, ImageChops
+
+BUS = Gio.bus_get_sync(Gio.BusType.SESSION)
+NAME = "local.Screenshotter.Test"
+OBJECT = "/local/Screenshotter/Test"
+CONTROL, PRINT, ENTER, ESCAPE = 0xFFE3, 0xFF61, 0xFF0D, 0xFF1B
+SHIFT = 0xFFE1
+BLUE = (32, 160, 224)
+PINK = (224, 32, 96)
+BLACK = (0, 0, 0)
+TEXT = "text/plain;charset=utf-8"
+PICTURES = Path(sys.argv[1])
+COPY_KEYS = os.environ.get("SCREENSHOTTER_TEST_COPY_KEYS") == "true"
+
+
+def call(method, signature="", *args):
+    result = BUS.call_sync(
+        NAME, OBJECT, NAME, method, GLib.Variant(f"({signature})", args),
+        None, Gio.DBusCallFlags.NONE, 5000, None,
+    )
+    values = result.unpack()
+    return values[0] if len(values) == 1 else values or None
+
+
+def key(keyval, modifier=None):
+    if modifier:
+        call("Key", "ub", modifier, True)
+    call("Key", "ub", keyval, True)
+    time.sleep(0.04)
+    call("Key", "ub", keyval, False)
+    if modifier:
+        call("Key", "ub", modifier, False)
+    time.sleep(0.15)
+
+
+def drag(start, end):
+    call("Move", "dd", *start)
+    time.sleep(0.05)
+    call("Button", "b", True)
+    time.sleep(0.05)
+    for step in range(1, 9):
+        position = [a + (b - a) * step / 8 for a, b in zip(start, end)]
+        call("Move", "dd", *position)
+        time.sleep(0.025)
+    call("Button", "b", False)
+    time.sleep(0.15)
+
+
+def click(point):
+    call("Move", "dd", *point)
+    time.sleep(0.05)
+    call("Button", "b", True)
+    time.sleep(0.04)
+    call("Button", "b", False)
+    time.sleep(0.15)
+
+
+def clipboard(mime="image/png"):
+    return base64.b64decode(call("Clipboard", "s", mime))
+
+
+def copy_edited():
+    key(ord("c"), CONTROL)
+    if not COPY_KEYS:
+        assert clipboard(TEXT) == b"test clipboard", "Disabled Ctrl+C changed the clipboard"
+        click(call("ToolCenter", "s", "Copy"))
+
+
+def files():
+    return set(PICTURES.rglob("*.png"))
+
+
+def wait_for(check):
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        result = check()
+        if result:
+            return result
+        time.sleep(0.08)
+    raise AssertionError("Timed out waiting for the expected state")
+
+
+def select():
+    key(PRINT, CONTROL)
+    wait_for(lambda: min(call("ToolCenter", "s", "Cancel selection")) >= 0)
+    drag((90, 120), (380, 320))
+    wait_for(lambda: min(call("ToolCenter", "s", "Redact")) >= 0)
+
+
+def load_png(data):
+    return Image.open(io.BytesIO(data)).convert("RGB")
+
+
+def selected_with_sentinel():
+    call("Fixture", "b", False)
+    call("SeedClipboard")
+    time.sleep(0.3)
+    assert clipboard(TEXT) == b"test clipboard", "Clipboard fixture failed"
+    select()
+
+
+def redact():
+    drag((135, 155), (255, 230))
+
+
+def assert_edited(data):
+    image = load_png(data)
+    assert image.size == (290, 200), image.size
+    expected = Image.new("RGB", image.size, BLUE)
+    expected.paste(BLACK, (45, 35, 165, 110))
+    difference = ImageChops.difference(image, expected).getbbox()
+    assert difference is None, f"Export differs from frozen crop and mask at {difference}"
+
+
+def assert_changed(diff, name, bounds):
+    left, top, right, bottom = bounds
+    local = (left - 90, top - 120, right - 90, bottom - 120)
+    assert diff.crop(local).getbbox(), f"No visible pixels for {name}"
+
+
+def annotation_toolbar():
+    selected_with_sentinel()
+    before = files()
+    pen_location = call("ToolCenter", "s", "Pen")
+    assert min(pen_location) >= 0, "Pen button is unavailable"
+    click(pen_location)
+    drag((105, 135), (125, 140))
+    for shortcut, start, end in [
+        ("h", (160, 135), (220, 135)), ("l", (240, 138), (275, 138)),
+        ("a", (295, 138), (335, 138)), ("c", (100, 180), (135, 190)),
+    ]:
+        key(ord(shortcut))
+        drag(start, end)
+    drag((115, 195), (121, 212))
+    for shortcut, start, end in [
+        ("b", (268, 160), (299, 190)), ("e", (312, 160), (352, 190)),
+        ("g", (266, 205), (300, 237)), ("d", (319, 205), (353, 242)),
+    ]:
+        key(ord(shortcut))
+        drag(start, end)
+
+    key(ord("v"))
+    click((269, 173))
+    key(ord("f"))
+    drag((287, 173), (283, 178))
+    drag((295, 195), (305, 196))
+    key(ord("z"), CONTROL)
+    key(ord("y"), CONTROL)
+
+    key(ord("t"))
+    click((103, 252))
+    for letter in "Evidence":
+        key(ord(letter))
+    key(ENTER)
+    assert files() == before and clipboard(TEXT) == b"test clipboard", "Text confirmation exported the capture"
+    key(ord("v"))
+    click((110, 263))
+    key(0xFFBF)  # F2
+    key(ord("2"))
+    key(ENTER)
+    assert files() == before, "Editing a label exported the capture"
+
+    key(ord("n"))
+    click((325, 275))
+    click((355, 275))
+    key(ENTER)
+    output, = wait_for(lambda: files() - before)
+    image = load_png(output.read_bytes())
+    baseline = Image.new("RGB", (290, 200), BLUE)
+    baseline.paste(PINK, (50, 40, 160, 105))
+    diff = ImageChops.difference(image, baseline)
+    for label, bounds in [
+        ("pen", (101, 130, 130, 144)), ("highlighter", (156, 128, 225, 143)),
+        ("line", (238, 135, 277, 143)), ("arrow", (292, 132, 338, 147)),
+        ("adjusted curve", (103, 194, 131, 207)), ("moved and resized filled rectangle", (298, 169, 304, 188)),
+        ("ellipse", (310, 157, 355, 193)),
+        ("triangle", (264, 202, 304, 241)), ("diamond", (317, 201, 355, 245)),
+        ("label", (101, 252, 210, 280)), ("first step", (311, 265, 338, 288)),
+        ("second step", (343, 265, 369, 288)),
+    ]:
+        assert_changed(diff, label, bounds)
+    assert image.getpixel((100, 180)) == BLUE, "Toolbar or selection chrome reached the export"
+    assert clipboard(TEXT) == b"test clipboard", "Save changed the clipboard"
+    print("Drawing: toolbar click, all requested tools, curve control, move, resize, history and inline label editing passed.")
+
+
+def toolbar_controls():
+    selected_with_sentinel()
+    before = files()
+    key(0xFFC1)  # F4
+    assert call("ToolCenter", "s", "Rectangle") == (-1, -1), "Hidden toolbar still receives input"
+    key(0xFFC1)
+    for name in ("Rectangle", "Blue", "Thick stroke", "Fill shape"):
+        point = call("ToolCenter", "s", name)
+        assert min(point) >= 0, f"Missing toolbar control: {name}"
+        click(point)
+    drag((110, 140), (175, 190))
+    click(call("ToolCenter", "s", "Undo"))
+    click(call("ToolCenter", "s", "Redo"))
+    click(call("ToolCenter", "s", "Save PNG"))
+    output, = wait_for(lambda: files() - before)
+    image = load_png(output.read_bytes())
+    assert image.getpixel((40, 40)) == (98, 160, 234), "Fill or swatch click did not apply"
+    assert clipboard(TEXT) == b"test clipboard"
+    print("Toolbar: hide, reveal, tool, swatch, stroke, fill, undo, redo and Save PNG passed.")
+
+
+def crop_and_prefix():
+    selected_with_sentinel()
+    before = files()
+    key(ord("x"))
+    drag((95, 125), (195, 155))
+    key(ENTER)
+    output, = wait_for(lambda: files() - before)
+    image = load_png(output.read_bytes())
+    assert image.size == (100, 30) and image.getcolors() == [(3000, BLUE)]
+    assert output.name.startswith("Test case "), output.name
+    print("Evidence organization: a crop-only edit exported the new bounds with the configured filename prefix.")
+
+
+def clipstencil():
+    selected_with_sentinel()
+    assert not files() and clipboard(TEXT) == b"test clipboard", "Capture published the original"
+    key(ENTER)
+    assert not files(), "Untouched selection was saved"
+    redact()
+    key(ord("z"), CONTROL)
+    key(ENTER)
+    assert not files(), "Selection after undo was saved"
+    redact()
+    key(ord("a"))
+    drag((150, 175), (235, 210))
+    call("Fixture", "b", True)
+    assert not files() and not clipboard(), "Editing published a PNG before confirmation"
+    key(ENTER)
+    output, = wait_for(files)
+    assert_edited(output.read_bytes())
+    assert output.stat().st_mode & 0o077 == 0, "PNG is readable by other local users"
+    assert clipboard(TEXT) == b"test clipboard", "Save changed the clipboard"
+    print("Save: original stayed unpublished, undo respected, exported PNG matched the frozen redacted pixels.")
+
+    selected_with_sentinel()
+    redact()
+    copy_edited()
+    assert_edited(wait_for(clipboard))
+    assert files() == {output}, "Copy created a file"
+    print("Copy: clipboard PNG matched the redacted crop and no file was created.")
+
+    selected_with_sentinel()
+    redact()
+    key(ESCAPE)
+    assert clipboard(TEXT) == b"test clipboard" and files() == {output}, "Cancel published an image"
+    print("Cancel: disk and clipboard were unchanged.")
+
+    selected_with_sentinel()
+    redact()
+    key(ENTER, SHIFT)
+    output_both, = wait_for(lambda: files() - {output})
+    assert_edited(output_both.read_bytes())
+    if COPY_KEYS:
+        assert output_both.read_bytes() == wait_for(clipboard), "Combined export produced different PNGs"
+        print("Save and copy: disk and clipboard received the same edited PNG bytes.")
+    else:
+        assert clipboard(TEXT) == b"test clipboard", "Disabled Shift+Enter changed the clipboard"
+        print("Store build: clipboard shortcuts are disabled, and the explicit Copy button works.")
+
+    annotation_toolbar()
+    toolbar_controls()
+    crop_and_prefix()
+
+    folder = output.parent
+    folder.rename(folder.with_name("saved-backup"))
+    folder.write_text("blocked destination")
+    selected_with_sentinel()
+    redact()
+    key(ENTER)
+    assert clipboard(TEXT) == b"test clipboard", "Failed save published to clipboard"
+    copy_edited()
+    assert_edited(wait_for(clipboard))
+    print("Failed save: the editing session stayed open and allowed an explicit copy.")
+
+    subprocess.run(["gnome-extensions", "prefs", sys.argv[2]], check=True, timeout=10)
+    wait_for(lambda: any("Clipstencil" in title for title in call("WindowTitles")))
+    print("Preferences: the GNOME preferences window opened in the test session.")
+
+
+if __name__ == "__main__":
+    clipstencil()
