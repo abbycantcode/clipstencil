@@ -200,6 +200,7 @@ export class Toolbar {
     }
 
     update({active, tool, style, target, canExport, canUndo, canRedo, busy, message}) {
+        this.actor.reactive = active;
         this.prompt.visible = !active;
         this.dock.visible = active;
         this.styleButton.visible = active && !['crop', 'redact', 'select'].includes(target);

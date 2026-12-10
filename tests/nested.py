@@ -89,11 +89,16 @@ def wait_for(check):
     raise AssertionError("Timed out waiting for the expected state")
 
 
+def mapped_tool(name):
+    point = call("ToolCenter", "s", name)
+    return point if min(point) >= 0 else None
+
+
 def select():
     key(PRINT, CONTROL)
-    wait_for(lambda: min(call("ToolCenter", "s", "Cancel selection")) >= 0)
+    wait_for(lambda: mapped_tool("Cancel selection"))
     drag((90, 120), (380, 320))
-    wait_for(lambda: min(call("ToolCenter", "s", "Redact")) >= 0)
+    wait_for(lambda: mapped_tool("Redact"))
 
 
 def load_png(data):
@@ -194,6 +199,12 @@ def annotation_toolbar():
 
 
 def toolbar_controls():
+    key(PRINT, CONTROL)
+    cancel_x, cancel_y = wait_for(lambda: mapped_tool("Cancel selection"))
+    drag((cancel_x - 70, cancel_y), (cancel_x - 180, cancel_y - 150))
+    wait_for(lambda: mapped_tool("Redact"))
+    key(ESCAPE)
+
     selected_with_sentinel()
     before = files()
     cursor_over = call("ToolCenter", "s", "Redact")
