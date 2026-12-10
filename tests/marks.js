@@ -44,6 +44,9 @@ check(markBounds(movedLabel).right === markBounds(monoLabel).right + 15,
     'Translated labels must carry their measured bounds');
 check(!markContains(movedLabel, [20, 32]) && markContains(movedLabel, [42, 54]),
     'A moved label must be hit-tested at its new position');
+const clippedLabel = {...label, text: 'Hello', points: [[15, 85]]};
+check(markBounds(clippedLabel).top >= crop.bottom && markContains(clippedLabel, [15, 85]),
+    'The insertion point must stay draggable when a label is clipped by the crop');
 check(bendPoint([0, 0], [100, 0])[1] !== 0, 'Curves need a visible initial bend');
 check(remapMark(make('line'), (x, y) => [x + 20, y + 10]).points[0][0] === 32,
     'Move must translate mark points');

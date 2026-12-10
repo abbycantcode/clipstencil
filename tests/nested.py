@@ -257,6 +257,14 @@ def reposition_marks_and_style_text():
     drag((111, 260), (221, 271))
     key(0xFF53, SHIFT)  # Shift+Right
 
+    key(ord("t"))
+    click((110, 318))
+    for letter in "Edge":
+        key(ord(letter))
+    key(ENTER)
+    click((360, 315))
+    drag((110, 318), (260, 293))
+
     key(ord("b"))
     drag((104, 132), (138, 159))
     drag((121, 145), (224, 145))  # Drag from inside the selected outline.
@@ -268,6 +276,7 @@ def reposition_marks_and_style_text():
     diff = ImageChops.difference(image, baseline)
     assert_changed(diff, "moved and nudged label", (225, 259, 347, 291))
     assert_changed(diff, "moved outline", (204, 129, 246, 159))
+    assert_changed(diff, "label moved from the crop edge", (253, 293, 340, 318))
     assert not diff.crop((8, 125, 118, 152)).getbbox(), "Label pixels remained at the original position"
     assert not diff.crop((10, 9, 52, 40)).getbbox(), "Outline pixels remained at the original position"
     print("Positioning: label font controls, immediate dragging, nudging and outline interior dragging passed.")

@@ -360,8 +360,8 @@ export class CaptureSession {
 
     _translate(mark, dx, dy) {
         const bounds = markBounds(mark);
-        const tx = clamp(dx, this._crop.left - bounds.right + 1, this._crop.right - bounds.left - 1);
-        const ty = clamp(dy, this._crop.top - bounds.bottom + 1, this._crop.bottom - bounds.top - 1);
+        const tx = dx && clamp(dx, this._crop.left - bounds.right + 1, this._crop.right - bounds.left - 1);
+        const ty = dy && clamp(dy, this._crop.top - bounds.bottom + 1, this._crop.bottom - bounds.top - 1);
         return tx || ty ? remapMark(mark, (x, y) => [x + tx, y + ty]) : mark;
     }
 

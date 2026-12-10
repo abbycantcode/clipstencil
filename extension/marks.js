@@ -159,6 +159,9 @@ export function markContains(mark, point) {
     const {tool, points, width, fill} = mark;
     const radius = 5 + (tool === 'highlighter' ? 5 + width : width / 2);
     if (tool === 'text' || tool === 'redact') {
+        // Keep the insertion point draggable if the glyphs are clipped.
+        if (tool === 'text' && nearStroke(point, points, radius))
+            return true;
         const [x, y] = point;
         const {left, top, right, bottom} = markBounds(mark);
         return x >= left - 2 && y >= top - 2 && x <= right + 2 && y <= bottom + 2;
