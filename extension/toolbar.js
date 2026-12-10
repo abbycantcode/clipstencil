@@ -4,7 +4,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 
-import {isShape, TOOLS} from './marks.js';
+import {isShape, textFont, TEXT_FONTS, TOOLS} from './marks.js';
 
 const PRIMARY = ['select', 'crop', 'redact', 'pen', 'arrow', 'rectangle', 'text'];
 const COLORS = [
@@ -61,7 +61,8 @@ export class Toolbar {
 
         this.panels = box(this.actor, 'screenshotter-panels', {vertical: true});
         this.moreTools = box(this.panels, 'screenshotter-panel screenshotter-group');
-        this.styles = box(this.panels, 'screenshotter-panel screenshotter-styles');
+        this.styles = box(this.panels, 'screenshotter-panel screenshotter-styles', {vertical: true});
+        this.styleControls = box(this.styles, 'screenshotter-styles');
         this.notice = new St.Label({style_class: 'screenshotter-notice'});
         this.panels.add_child(this.notice);
 
@@ -79,14 +80,14 @@ export class Toolbar {
         this.styleButton = this._button(this.primary, this.styleSample, 'Style', '',
             () => this._togglePanel('style', actions.layout));
 
-        const swatches = box(this.styles, 'screenshotter-group');
+        const swatches = box(this.styleControls, 'screenshotter-group');
         this.colors = COLORS.map(([label, color]) => {
             const chip = new St.Widget({
                 style_class: 'screenshotter-chip', style: `background-color: ${color};`,
             });
             return [color, this._button(swatches, chip, label, '', () => actions.style({color}), 'swatch')];
         });
-        const strokes = box(this.styles, 'screenshotter-group');
+        const strokes = box(this.styleControls, 'screenshotter-group');
         this.widths = WIDTHS.map(([label, width]) => {
             const line = new St.Widget({
                 style_class: 'screenshotter-line', style: `height: ${width}px;`,
@@ -95,6 +96,11 @@ export class Toolbar {
         });
         this.fill = this._button(strokes, new St.Label({text: 'Fill'}), 'Fill shape', 'F',
             actions.fill, 'text-button');
+        this.textFonts = box(this.styles, 'screenshotter-fonts');
+        this.fonts = TEXT_FONTS.map(({id, label, family}) => {
+            const sample = new St.Label({text: label, style: `font-family: ${family};`});
+            return [id, this._button(this.textFonts, sample, label, '', () => actions.style({font: id}), 'text-button')];
+        });
 
         this.undo = this._button(this.output, icon('edit-undo-symbolic'), 'Undo', 'Ctrl+Z', actions.undo);
         this.redo = this._button(this.output, icon('edit-redo-symbolic'), 'Redo', 'Ctrl+Shift+Z', actions.redo);
@@ -189,7 +195,7 @@ export class Toolbar {
         else
             this.actor.remove_style_class_name('screenshotter-compact');
         if (this.styles.visible)
-            this.styles.vertical = availableWidth < 355 * scale;
+            this.styleControls.vertical = availableWidth < 355 * scale;
     }
 
     placePanels(above) {
@@ -233,6 +239,10 @@ export class Toolbar {
             button.checked = width === style.width;
         this.fill.visible = isShape(target);
         this.fill.checked = style.fill;
+        this.textFonts.visible = target === 'text';
+        const font = textFont(style).id;
+        for (const [id, button] of this.fonts)
+            button.checked = id === font;
 
         enable(this.save, canExport && !busy);
         enable(this.copy, canExport && !busy);

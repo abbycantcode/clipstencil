@@ -9,13 +9,18 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {bendPoint, isShape, markBounds, markContains, markHandles, markHitsCrop, paintMarks,
-    rectBetween, remapMark, renderPixbuf, resizeMark, snapEndpoint, TOOLS} from './marks.js';
+    rectBetween, remapMark, renderPixbuf, resizeMark, snapEndpoint, textFont,
+    DEFAULT_FONT, TOOLS} from './marks.js';
 import {encodePng, flattenPixbuf, pixelBounds, pixelRedactions} from './png.js';
 import {Toolbar} from './toolbar.js';
 
 const TITLE = 'Clipstencil';
 const MAX_HISTORY = 64;
-const DEFAULT_STYLE = {color: '#ed333b', width: 4, fill: false};
+const DEFAULT_STYLE = {color: '#ed333b', width: 4, fill: false, font: DEFAULT_FONT};
+const NUDGE = new Map([
+    [Clutter.KEY_Left, [-1, 0]], [Clutter.KEY_Right, [1, 0]],
+    [Clutter.KEY_Up, [0, -1]], [Clutter.KEY_Down, [0, 1]],
+]);
 const PADDING = 10;
 
 function dimensions(rect) {
@@ -202,7 +207,7 @@ export class CaptureSession {
     _changeTool(tool) {
         if (this._gesture || this._exporting)
             return;
-        this._finishText(true, false);
+        this._finishText(true, {refresh: false});
         this._toolbar.closePanel();
         this._tool = tool;
         if (tool !== 'select')
@@ -215,15 +220,26 @@ export class CaptureSession {
         return this._tool === 'select' ? this._marks[this._selected] : null;
     }
 
+    _selectMark(index) {
+        this._tool = 'select';
+        this._selected = index;
+    }
+
     _changeStyle(change) {
         if (this._exporting || this._gesture)
             return;
         const mark = this._targetMark();
-        if (mark && mark.tool !== 'redact')
+        if (this._textDraft) {
+            this._textDraft.mark = {...this._textDraft.mark, ...change};
+            this._textEntry.set_style(`font-family: ${textFont(this._textDraft.mark).family};`);
+            this._textEntry.clutter_text.grab_key_focus();
+        } else if (mark && mark.tool !== 'redact') {
             this._replace(this._selected, {...mark, ...change});
-        else
+        } else {
             this._style = {...this._style, ...change};
-        this._overlay.grab_key_focus();
+        }
+        if (!this._textDraft)
+            this._overlay.grab_key_focus();
         this._refresh();
     }
 
@@ -255,6 +271,17 @@ export class CaptureSession {
         return current ? markHandles(current).findIndex(([hx, hy]) => Math.hypot(hx - x, hy - y) <= 8) : -1;
     }
 
+    _selectableAt(point) {
+        const index = this._hit(point);
+        if (index >= 0)
+            return index;
+        // The interior of a selected outline is a drag target. Visible ink
+        // still wins if it overlaps another mark inside the outline.
+        const selected = this._targetMark();
+        return selected && !selected.fill && isShape(selected.tool)
+            && markContains({...selected, fill: true}, point) ? this._selected : -1;
+    }
+
     _updateCursor(point, actor) {
         const gesture = this._gesture;
         let cursor = Meta.Cursor.DEFAULT;
@@ -277,7 +304,7 @@ export class CaptureSession {
                     cursor = Meta.Cursor.CROSSHAIR;
                 else if (this._handleAt(point) >= 0)
                     cursor = Meta.Cursor.CROSSHAIR;
-                else if (this._hit(point) >= 0)
+                else if (this._selectableAt(point) >= 0)
                     cursor = Meta.Cursor.MOVE_OR_RESIZE_WINDOW;
             }
         }
@@ -292,7 +319,7 @@ export class CaptureSession {
             return Clutter.EVENT_PROPAGATE;
         if (this._exporting || this._gesture)
             return Clutter.EVENT_STOP;
-        this._finishText(true, false);
+        this._finishText(true, {refresh: false});
         this._overlay.grab_key_focus();
         if (this._toolbar.closePanel())
             this._refresh();
@@ -310,7 +337,7 @@ export class CaptureSession {
             if (handle >= 0) {
                 this._gesture = {type: 'transform', start, index: this._selected, original: current, handle};
             } else {
-                this._selected = this._hit(start);
+                this._selected = this._selectableAt(start);
                 if (this._selected >= 0)
                     this._gesture = {type: 'transform', start, index: this._selected,
                         original: this._marks[this._selected], handle: -1};
@@ -331,6 +358,13 @@ export class CaptureSession {
         return Clutter.EVENT_STOP;
     }
 
+    _translate(mark, dx, dy) {
+        const bounds = markBounds(mark);
+        const tx = dx && clamp(dx, this._crop.left - bounds.right + 1, this._crop.right - bounds.left - 1);
+        const ty = dy && clamp(dy, this._crop.top - bounds.bottom + 1, this._crop.bottom - bounds.top - 1);
+        return tx || ty ? remapMark(mark, (x, y) => [x + tx, y + ty]) : mark;
+    }
+
     _updateGesture(event) {
         const gesture = this._gesture;
         const end = this._point(event, gesture.type === 'crop' ? this._screen : this._crop);
@@ -343,12 +377,9 @@ export class CaptureSession {
             if (gesture.handle >= 0) {
                 gesture.draft = resizeMark(gesture.original, gesture.handle, end);
             } else {
-                const bounds = markBounds(gesture.original);
-                const tx = clamp(dx, this._crop.left - bounds.right + 1, this._crop.right - bounds.left - 1);
-                const ty = clamp(dy, this._crop.top - bounds.bottom + 1, this._crop.bottom - bounds.top - 1);
-                gesture.draft = remapMark(gesture.original, (px, py) => [px + tx, py + ty]);
+                gesture.draft = this._translate(gesture.original, dx, dy);
             }
-            gesture.changed = Math.hypot(dx, dy) >= 1;
+            gesture.changed = gesture.draft !== gesture.original && Math.hypot(dx, dy) >= 1;
         } else if (gesture.type === 'stroke') {
             const points = gesture.draft.points;
             const last = points.at(-1);
@@ -405,10 +436,8 @@ export class CaptureSession {
             this._replace(index, draft);
         } else if (type !== 'transform' && this._validMark(draft)) {
             this._add(draft);
-            if (draft.tool === 'curve') {
-                this._tool = 'select';
-                this._selected = this._marks.length - 1;
-            }
+            if (isShape(draft.tool) || ['line', 'arrow', 'curve'].includes(draft.tool))
+                this._selectMark(this._marks.length - 1);
         }
         this._refresh();
         return Clutter.EVENT_STOP;
@@ -431,6 +460,7 @@ export class CaptureSession {
         const width = Math.min(270, monitor.width - 2 * PADDING);
         const entry = new St.Entry({
             style_class: 'screenshotter-text-entry', hint_text: 'Type a label',
+            style: `font-family: ${textFont(this._textDraft.mark).family};`,
             text: original?.text ?? '', can_focus: true,
         });
         this._textEntry = entry;
@@ -448,13 +478,13 @@ export class CaptureSession {
             return Clutter.EVENT_PROPAGATE;
         const symbol = event.get_key_symbol();
         if ([Clutter.KEY_Return, Clutter.KEY_KP_Enter, Clutter.KEY_Escape].includes(symbol)) {
-            this._finishText(symbol !== Clutter.KEY_Escape);
+            this._finishText(symbol !== Clutter.KEY_Escape, {select: true});
             return Clutter.EVENT_STOP;
         }
         return Clutter.EVENT_PROPAGATE;
     }
 
-    _finishText(commit, refresh = true) {
+    _finishText(commit, {refresh = true, select = false} = {}) {
         if (!this._textEntry)
             return;
         const text = this._textEntry.get_text().trim();
@@ -462,11 +492,15 @@ export class CaptureSession {
         this._textEntry.destroy();
         this._textEntry = null;
         this._textDraft = null;
-        if (commit && text && text !== mark.text) {
+        if (commit && text) {
             if (index < 0)
                 this._add({...mark, text});
-            else
+            else if (mark !== this._marks[index] || text !== mark.text)
                 this._replace(index, {...mark, text});
+            if (select) {
+                this._toolbar.closePanel();
+                this._selectMark(index < 0 ? this._marks.length - 1 : index);
+            }
         }
         this._overlay.grab_key_focus();
         if (refresh)
@@ -522,6 +556,13 @@ export class CaptureSession {
                 this._record(this._marks.filter((_, index) => index !== this._selected));
                 this._selected = -1;
                 this._refresh();
+            } else if (NUDGE.has(symbol) && this._targetMark()) {
+                const mark = this._targetMark();
+                const [x, y] = NUDGE.get(symbol);
+                const moved = this._translate(mark, x * (shift ? 10 : 1), y * (shift ? 10 : 1));
+                if (moved !== mark)
+                    this._replace(this._selected, moved);
+                this._refresh();
             } else if (letter === 'f') {
                 this._toggleFill();
             } else {
@@ -555,7 +596,7 @@ export class CaptureSession {
     _refresh(message = '') {
         if (!this._overlay)
             return;
-        const target = this._targetMark();
+        const target = this._textDraft?.mark ?? this._targetMark();
         this._toolbar.update({
             active: Boolean(this._crop), tool: this._tool, style: target ?? this._style,
             target: target?.tool ?? this._tool, canExport: this._canExport(),
@@ -705,7 +746,7 @@ export class CaptureSession {
     async _export(save, copy) {
         if (this._exporting || this._gesture || !this._crop)
             return;
-        this._finishText(true, false);
+        this._finishText(true, {refresh: false});
         if (!this._canExport()) {
             this._refresh('Add a mark or adjust the crop first');
             return;

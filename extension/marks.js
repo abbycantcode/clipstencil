@@ -3,6 +3,18 @@ import Rsvg from 'gi://Rsvg';
 
 const SHAPES = ['rectangle', 'ellipse', 'triangle', 'diamond'];
 const encoder = new TextEncoder();
+const textGeometry = new WeakMap();
+
+export const TEXT_FONTS = [
+    {id: 'general', label: 'General Sans', family: 'General Sans, sans-serif'},
+    {id: 'serif', label: 'Serif', family: 'serif'},
+    {id: 'mono', label: 'Monospace', family: 'monospace'},
+];
+export const DEFAULT_FONT = TEXT_FONTS[0].id;
+
+export function textFont(mark) {
+    return TEXT_FONTS.find(({id}) => id === mark.font) ?? TEXT_FONTS[0];
+}
 
 export const TOOLS = [
     ['select', 'Select', 'v'],
@@ -62,9 +74,18 @@ export function markBounds(mark) {
         return rectBetween([x - radius, y - radius], [x + radius, y + radius]);
     }
     if (mark.tool === 'text') {
-        const size = textSize(mark);
-        const length = [...mark.text].reduce((sum, char) => sum + (char.codePointAt(0) > 0x2ff ? 1 : 0.65), 0);
-        return rectBetween([x, y], [x + Math.max(8, length * size), y + size * 1.3]);
+        let ink = textGeometry.get(mark);
+        if (!ink) {
+            // Measure at the origin so translating a mark can reuse the same bounds.
+            const viewport = {left: 0, top: 0, right: 1, bottom: 1};
+            const handle = document([{...mark, points: [[0, 0]]}], viewport, 1, 1);
+            const [, measured] = handle.get_geometry_for_layer(null,
+                new Rsvg.Rectangle({x: 0, y: 0, width: 1, height: 1}));
+            ink = measured.width > 0 ? measured : {x: 0, y: 0, width: 8, height: textSize(mark)};
+            textGeometry.set(mark, ink);
+        }
+        return {left: x + ink.x, top: y + ink.y,
+            right: x + ink.x + ink.width, bottom: y + ink.y + ink.height};
     }
     const bounds = {left: x, top: y, right: x, bottom: y};
     const points = mark.tool === 'arrow'
@@ -138,6 +159,9 @@ export function markContains(mark, point) {
     const {tool, points, width, fill} = mark;
     const radius = 5 + (tool === 'highlighter' ? 5 + width : width / 2);
     if (tool === 'text' || tool === 'redact') {
+        // Keep the insertion point draggable if the glyphs are clipped.
+        if (tool === 'text' && nearStroke(point, points, radius))
+            return true;
         const [x, y] = point;
         const {left, top, right, bottom} = markBounds(mark);
         return x >= left - 2 && y >= top - 2 && x <= right + 2 && y <= bottom + 2;
@@ -179,7 +203,10 @@ export function markContains(mark, point) {
 }
 
 export function remapMark(mark, transform) {
-    return {...mark, points: mark.points.map(([x, y]) => transform(x, y))};
+    const moved = {...mark, points: mark.points.map(([x, y]) => transform(x, y))};
+    if (textGeometry.has(mark))
+        textGeometry.set(moved, textGeometry.get(mark));
+    return moved;
 }
 
 export function markHandles(mark) {
@@ -265,7 +292,7 @@ export function markSvg(mark) {
     }
     case 'text': {
         const size = textSize(mark);
-        return `<text x="${x}" y="${y + size}" font-family="sans-serif" font-size="${size}" font-weight="bold" xml:space="preserve" fill="${color}" stroke="#18181b" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${escapeText(mark.text)}</text>`;
+        return `<text x="${x}" y="${y + size}" font-family="${textFont(mark).family}" font-size="${size}" font-weight="bold" xml:space="preserve" fill="${color}" stroke="#18181b" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${escapeText(mark.text)}</text>`;
     }
     default:
         throw new Error(`Unknown annotation tool: ${tool}`);
