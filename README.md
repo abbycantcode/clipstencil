@@ -2,7 +2,9 @@
 
 Capture a region, redact sensitive details, and add annotations before saving a PNG. Clipstencil runs inside GNOME Shell and works for bug reports, support tickets, and documentation.
 
-![Clipstencil editing a sample settings screen with two black redactions and an ellipse annotation.](docs/images/editor.png)
+![Clipstencil demo on a sample settings screen. Select a region, redact an email address, move a label, change its font, and save the PNG.](docs/images/demo.gif)
+
+[View a still screenshot](docs/images/editor.png)
 
 Requires GNOME Shell 46 on Wayland. Tested on Ubuntu 24.04.
 
