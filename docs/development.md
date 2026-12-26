@@ -19,11 +19,11 @@ gjs -m tests/marks.js
 tools/package.sh
 ```
 
-The PNG tests cover pixel rounding, clipping, opaque replacement, and removal of source metadata. The mark tests cover the renderers and coordinate changes. GitHub Actions runs both suites and checks the ZIP on Ubuntu 24.04.
+The PNG tests cover pixel rounding, clipping, opaque replacement, and removal of source metadata. The mark tests cover the renderers, overlapping spotlights, crop handles, and coordinate changes. GitHub Actions runs both suites on Ubuntu 24.04 and verifies the checksums, archive integrity, and packaged JavaScript files for the development, release, and store builds.
 
 ## Test in GNOME Shell
 
-The integration test opens a separate Shell with a synthetic desktop, its own session bus and clipboard, and a temporary Pictures folder. It exercises drawing, history, crop, saving, copying, cancellation, and Preferences.
+The integration test opens a separate Shell with a synthetic desktop, its own session bus and clipboard, and a temporary Pictures folder. It exercises region and full-screen capture, drawing, duplication, history, crop adjustments, toolbar placement, the edit requirement, saving, copying, cancellation, and Preferences.
 
 Run `tests/nested.sh --headless` to use a virtual monitor. In a GNOME 46 Wayland session, run `tests/nested.sh` to watch the test in a window. Leave that window focused while it runs.
 
@@ -51,6 +51,7 @@ Log out and back in, then run `gnome-extensions enable screenshotter@local`. To 
 | --- | --- |
 | [extension.js](../extension/extension.js) | Registers the capture shortcut and owns the active session. |
 | [capture.js](../extension/capture.js) | Freezes the screen, handles editing and history, and exports the result. |
+| [crop.js](../extension/crop.js) | Locates crop handles and constrains crop adjustments to the screen. |
 | [marks.js](../extension/marks.js) | Defines drawing tools, mark geometry, and renderers. |
 | [png.js](../extension/png.js) | Maps to output pixels, flattens annotations and redactions, and encodes the PNG. |
 | [toolbar.js](../extension/toolbar.js) | Builds and updates the editor controls. |

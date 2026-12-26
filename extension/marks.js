@@ -20,6 +20,7 @@ export const TOOLS = [
     ['select', 'Select', 'v'],
     ['crop', 'Crop', 'x'],
     ['redact', 'Redact', 'r'],
+    ['spotlight', 'Spotlight', 's'],
     ['pen', 'Pen', 'p'],
     ['highlighter', 'Highlight', 'h'],
     ['line', 'Line', 'l'],
@@ -35,6 +36,15 @@ export const TOOLS = [
 
 export function isShape(tool) {
     return SHAPES.includes(tool);
+}
+
+export function isRegion(tool) {
+    return tool === 'redact' || tool === 'spotlight';
+}
+
+export function nextStep(marks) {
+    return marks.reduce((largest, mark) =>
+        mark.tool === 'step' ? Math.max(largest, mark.number) : largest, 0) + 1;
 }
 
 export function rectBetween([ax, ay], [bx, by]) {
@@ -102,7 +112,7 @@ export function markBounds(mark) {
 
 export function markHitsCrop(mark, crop) {
     const bounds = markBounds(mark);
-    const pad = mark.tool === 'redact' ? 0
+    const pad = isRegion(mark.tool) ? 0
         : mark.tool === 'highlighter' ? 5 + mark.width : Math.max(2, mark.width);
     return bounds.right + pad > crop.left && bounds.left - pad < crop.right
         && bounds.bottom + pad > crop.top && bounds.top - pad < crop.bottom;
@@ -158,7 +168,7 @@ function arrowHead([x, y], [ex, ey], width) {
 export function markContains(mark, point) {
     const {tool, points, width, fill} = mark;
     const radius = 5 + (tool === 'highlighter' ? 5 + width : width / 2);
-    if (tool === 'text' || tool === 'redact') {
+    if (tool === 'text' || isRegion(tool)) {
         // Keep the insertion point draggable if the glyphs are clipped.
         if (tool === 'text' && nearStroke(point, points, radius))
             return true;
@@ -225,7 +235,7 @@ export function resizeMark(mark, handle, point) {
     const [start, end] = markHandles(mark);
     const old = handle === 0 ? start : end;
     const fixed = handle === 0 ? end : start;
-    if (mark.tool === 'redact')
+    if (isRegion(mark.tool))
         return {...mark, points: [point, fixed]};
     return remapMark(mark, (x, y) => [x, y].map((value, axis) => {
         const range = old[axis] - fixed[axis];
@@ -263,6 +273,8 @@ export function markSvg(mark) {
     const cy = top + h / 2;
     const filled = `fill="${mark.fill ? color : 'none'}" ${stroke}`;
     switch (tool) {
+    case 'spotlight':
+        return `<rect x="${left}" y="${top}" width="${w}" height="${h}" rx="8"/>`;
     case 'redact':
         return `<rect x="${left}" y="${top}" width="${w}" height="${h}" fill="black"/>`;
     case 'rectangle':
@@ -301,10 +313,22 @@ export function markSvg(mark) {
 
 function document(marks, viewport, width, height) {
     const {left, top, right, bottom} = viewport;
-    const ordered = [...marks.filter(mark => mark.tool !== 'redact'),
+    const windows = marks.filter(mark => mark.tool === 'spotlight' && markHitsCrop(mark, viewport));
+    let spotlight = '';
+    if (windows.length) {
+        // One mask keeps overlaps clear and dims the background only once.
+        // Limit the mask surface to the viewport, even after a tight crop.
+        const area = `x="${left}" y="${top}" width="${right - left}" height="${bottom - top}"`;
+        const holes = windows.map(markSvg).join('');
+        spotlight = `<defs><mask id="light" maskUnits="userSpaceOnUse" ${area}>`
+            + `<rect ${area} fill="white"/><g fill="black">${holes}</g></mask></defs>`
+            + `<rect ${area} fill="#0c1220" opacity=".46" mask="url(#light)"/>`
+            + `<g fill="none" stroke="white" stroke-width="1.5">${holes}</g>`;
+    }
+    const ordered = [...marks.filter(mark => !isRegion(mark.tool)),
         ...marks.filter(mark => mark.tool === 'redact')];
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${left} ${top} ${right - left} ${bottom - top}" preserveAspectRatio="none">`
-        + ordered.map(markSvg).join('') + '</svg>';
+        + spotlight + ordered.map(markSvg).join('') + '</svg>';
     return Rsvg.Handle.new_from_data(encoder.encode(svg));
 }
 

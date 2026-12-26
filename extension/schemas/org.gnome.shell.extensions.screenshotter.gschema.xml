@@ -16,6 +16,10 @@
       <summary>Screenshot filename prefix</summary>
       <description>An empty setting uses Screenshot before the timestamp.</description>
     </key>
+    <key name="require-edit" type="b">
+      <default>true</default>
+      <summary>Require a visible mark or crop change before export</summary>
+    </key>
     <key name="clipboard-shortcuts" type="b">
       <default>true</default>
       <summary>Allow keyboard copy inside the editor</summary>

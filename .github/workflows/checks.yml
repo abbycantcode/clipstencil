@@ -20,9 +20,19 @@ jobs:
         run: |
           gjs -m tests/png.js
           gjs -m tests/marks.js
-      - name: Build extension ZIP
+      - name: Build and verify development, release and store ZIPs
         run: |
-          tools/package.sh
-          cd dist
-          sha256sum -c screenshotter@local.shell-extension.zip.sha256
-          unzip -tq screenshotter@local.shell-extension.zip
+          builds=$(mktemp -d)
+          tools/package.sh "$builds"
+          export SCREENSHOTTER_SOURCE_URL=https://github.com/abbycantcode/clipstencil
+          export SCREENSHOTTER_RELEASE_UUID=screenshotter@abbycantcode.github.io
+          tools/package.sh "$builds"
+          SCREENSHOTTER_EGO=1 tools/package.sh "$builds"
+          for archive in screenshotter@local.shell-extension.zip clipstencil.shell-extension.zip "$SCREENSHOTTER_RELEASE_UUID.shell-extension.zip"; do
+            (cd "$builds" && sha256sum -c "$archive.sha256")
+            unzip -tq "$builds/$archive"
+            unzip -q "$builds/$archive" -d "$builds/$archive.contents"
+            for module in extension/*.js; do
+              cmp "$module" "$builds/$archive.contents/$(basename "$module")"
+            done
+          done

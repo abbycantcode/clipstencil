@@ -1,6 +1,7 @@
 import GdkPixbuf from 'gi://GdkPixbuf';
 import {renderPixbuf, markSvg, remapMark, bendPoint, markBounds, markHitsCrop, markContains,
-    snapEndpoint, textFont} from '../extension/marks.js';
+    nextStep, resizeMark, snapEndpoint, textFont} from '../extension/marks.js';
+import {adjustCrop, cropHandleAt, cropHandles} from '../extension/crop.js';
 import {flattenPixbuf} from '../extension/png.js';
 
 function check(condition, message) {
@@ -22,7 +23,7 @@ const make = (tool, extra = {}) => ({
 });
 
 for (const tool of ['pen', 'highlighter', 'line', 'arrow', 'curve', 'rectangle',
-    'ellipse', 'triangle', 'diamond', 'text', 'step', 'redact']) {
+    'ellipse', 'triangle', 'diamond', 'text', 'step', 'redact', 'spotlight']) {
     const mark = make(tool, {text: 'Header <tag> & value', number: 1});
     const layer = renderPixbuf([mark], crop, 100, 80);
     check(layer.get_has_alpha() && layer.get_width() === 100, `Invalid layer for ${tool}`);
@@ -62,6 +63,33 @@ check(!markContains(make('ellipse', {fill: false}), [32, 40]), 'A hollow ellipse
 check(markContains(make('ellipse'), [32, 40]), 'A filled ellipse should be selectable inside');
 const snapped = snapEndpoint([4, 6], [24, 6], crop);
 check(snapped[0] === 24 && snapped[1] === 6, 'A snapped horizontal line can start at the top edge');
+check(nextStep([make('pen'), make('step', {number: 4}), make('step', {number: 2})]) === 5,
+    'Duplicating a step should continue the sequence');
+
+const screen = {left: 0, top: 0, right: 200, bottom: 100};
+check(cropHandles(crop).length === 8 && cropHandleAt(crop, [53, 6]) === 'N',
+    'Large crops should support corner and edge handles');
+check(cropHandles({...crop, right: 10, bottom: 10}).length === 4,
+    'Tiny crops should only show corners');
+const moved = adjustCrop(crop, 'move', 144, -10, screen);
+check(moved.left === 100 && moved.top === 0 && moved.right === 200 && moved.bottom === 80,
+    'Moving the crop must preserve dimensions and clamp at screen edges');
+const shrunk = adjustCrop(crop, 'SW', 500, -500, screen);
+check(shrunk.left === 102 && shrunk.bottom === 8 && shrunk.right === 104 && shrunk.top === 6,
+    'Resize must stop at two pixels without flipping');
+
+const focus = make('spotlight');
+const second = make('spotlight', {points: [[28, 25], [80, 70]]});
+check(markContains(focus, [30, 40]) && markBounds(resizeMark(focus, 0, [8, 12])).left === 8,
+    'Spotlights should be movable and resizable');
+const lights = renderPixbuf([focus, second], crop, 200, 160);
+check(pixel(lights, 72, 68) === '0,0,0,0', 'Overlapping spotlights must stay clear at 2×');
+check(pixel(lights, 5, 5) === pixel(renderPixbuf([focus], crop, 200, 160), 5, 5)
+    && pixel(lights, 5, 5) !== '0,0,0,0', 'Spotlights should dim the background only once');
+const hidden = renderPixbuf([make('spotlight', {points: [[130, 90], [170, 100]]})], crop, 100, 80);
+check(pixel(hidden, 20, 20) === '0,0,0,0', 'Off-crop spotlights must not shade the image');
+const layered = renderPixbuf([make('redact'), make('rectangle'), focus], crop, 100, 80);
+check(pixel(layered, 20, 24) === '0,0,0,255', 'Redactions must remain above spotlights and annotations');
 
 const source = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, true, 8, 100, 80);
 source.fill(0x2080e0ff);
