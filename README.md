@@ -1,10 +1,10 @@
 # Clipstencil
 
-Capture a region, redact sensitive details, and add annotations before saving a PNG. Clipstencil runs inside GNOME Shell and works for bug reports, support tickets, and documentation.
+Capture a region or a full screen, redact sensitive details, and add annotations before saving a PNG. Clipstencil runs inside GNOME Shell and works for bug reports, support tickets, and documentation.
 
-![Clipstencil demo on a sample settings screen. Select a region, redact an email address, move a label, change its font, and save the PNG.](docs/images/demo.gif)
+![Clipstencil on a sample settings screen. Redactions cover a URL and email address, and a spotlight and arrow point to Save changes.](docs/images/editor.png)
 
-[View a still screenshot](docs/images/editor.png)
+[Watch the earlier toolbar demo with redaction and label editing](docs/images/demo.gif)
 
 Requires GNOME Shell 46 on Wayland. Tested on Ubuntu 24.04.
 
@@ -28,24 +28,26 @@ Clipstencil was previously called Screenshotter. It uses the same extension ID a
 
 ## Capture and edit
 
-1. Press **Ctrl+Print** and drag to select a region.
+1. Press **Ctrl+Print**. Drag to select a region, or press **Ctrl+A** for the full monitor under the pointer.
 2. **Redact** is selected by default. Drag over anything you want to cover, or pick another tool to mark up the image.
-3. Click **Save PNG** or **Copy**. Export becomes available after you add a visible mark or adjust the crop.
+3. Click **Save PNG** or **Copy**. By default, export becomes available after you add a visible mark or adjust the crop.
 
-The editor holds the original capture in memory. On export it replaces redacted pixels with opaque black and produces a single flattened PNG.
+The editor holds the original capture in memory. On export it replaces redacted pixels with opaque black and produces a single flattened PNG. **Use Redact for private information.** Spotlight dims the surroundings for emphasis and leaves details readable.
 
-Hover over an icon or focus it with **Tab** to see its name and shortcut.
-Open **More tools** for the full set. The color chip opens **Style** when the active tool or selected mark supports it.
+The pixel readout shows the output dimensions as you drag. Press **X** to adjust the crop. Drag a corner or edge handle to resize, **Ctrl+drag** inside to move, or drag elsewhere to draw a fresh crop. Marks stay anchored to the screen. The arrow keys move the crop by 1 px, or 10 px with **Shift**.
 
-Press **Enter** after typing a label, then drag it into place. Shapes, lines, arrows, and curves are also selected after you draw them. Use **V** to move any existing mark. Arrow keys nudge the selected mark by 1 px, or 10 px with **Shift**.
+Drag the dotted grip on the toolbar to move it out of the way. Hover over an icon or focus it with **Tab** to see its name and shortcut. Press **Space** to activate the focused button. Open **More tools** for the full set.
 
-Choose **General Sans**, **Serif**, or **Monospace** under **Style** for text. General Sans is the default and uses the system sans-serif when the font is unavailable. You can install General Sans from [Fontshare](https://www.fontshare.com/fonts/general-sans).
+Press **Enter** after typing a label, then drag it into place. Shapes, lines, arrows, curves, and spotlights are also selected after you draw them. Use **V** to select an existing mark. **Ctrl+D** duplicates it and selects the copy. Duplicating a numbered step assigns the next number. Arrow keys nudge the selected mark by 1 px, or 10 px with **Shift**.
+
+Open **Style** to change colors, stroke width, or shape fill. Labels and numbered steps have **S**, **M**, and **L** size controls. Text also supports **General Sans**, **Serif**, and **Monospace**. General Sans is the default and uses the system sans-serif when the font is unavailable. You can install General Sans from [Fontshare](https://www.fontshare.com/fonts/general-sans).
 
 | Key | Tool | What it does |
 | --- | --- | --- |
 | V | Select | Move a mark, drag its handles, or delete it with Delete. Press F2 to edit a selected label. |
-| X | Crop | Drag a new crop on the frozen screen. |
+| X | Crop | Resize, move, or redraw the crop on the frozen screen. |
 | R | Redact | Replace the selected pixels with black, including any marks over them. |
+| S | Spotlight | Drag around a detail to keep it bright. Add more spotlights to emphasize multiple areas. |
 | P / H | Pen / Highlight | Draw a freehand stroke or highlight part of the image. |
 | L / A / C | Line / Arrow / Curve | Drag between endpoints. Adjust a curve with its handles. |
 | B / E | Rectangle / Ellipse | Draw an outline or filled shape. |
@@ -54,11 +56,13 @@ Choose **General Sans**, **Serif**, or **Monospace** under **Style** for text. G
 
 Press **F** to toggle shape fill. Hold **Shift** for circles, squares, or 45° lines and arrows. Use **Ctrl+Z** and **Ctrl+Shift+Z** to undo and redo. Press **F4** to hide or show the toolbar.
 
-**Enter** confirms a label while typing and saves the PNG otherwise. **Ctrl+C** copies the PNG and **Shift+Enter** saves and copies it when clipboard shortcuts are enabled. **Esc** cancels a label edit or closes the editor.
+**Enter** confirms a label while typing and saves the PNG otherwise. **Ctrl+C** copies the PNG and **Shift+Enter** saves and copies it when clipboard shortcuts are enabled. **Esc** cancels a drag or label edit, dismisses an open panel, or closes the editor.
 
 ## Preferences and troubleshooting
 
 Open **Clipstencil → Preferences** in the Extensions app to choose a save folder, set a filename prefix, or toggle clipboard shortcuts. The default destination is the `Screenshots` folder inside Pictures.
+
+For quick screenshots without annotations, turn off **Require an edit before export**. You still choose when to save or copy the image.
 
 - If Clipstencil is missing after installation, log out and back in and check `gnome-shell --version`.
 - If **Ctrl+Print** does nothing, check that Clipstencil is enabled and that another screenshot tool has not registered the same shortcut.

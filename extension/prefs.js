@@ -12,7 +12,7 @@ export default class ClipstencilPreferences extends ExtensionPreferences {
         const page = new Adw.PreferencesPage({title: 'Clipstencil'});
         const group = new Adw.PreferencesGroup({
             title: 'Save PNGs',
-            description: 'Leave the save folder blank to use Pictures/Screenshots. Leave the filename prefix blank to use “Screenshot”.',
+            description: 'By default, files go to Pictures/Screenshots and start with “Screenshot”.',
         });
         const folder = new Adw.EntryRow({title: 'Save folder path'});
         settings.bind('save-directory', folder, 'text', Gio.SettingsBindFlags.DEFAULT);
@@ -51,17 +51,23 @@ export default class ClipstencilPreferences extends ExtensionPreferences {
         group.add(prefix);
         page.add(group);
 
-        const shortcuts = new Adw.PreferencesGroup({
-            title: 'Keyboard',
-            description: 'Ctrl+Print opens the editor by default. After an edit, press Enter to save a PNG.',
+        const editing = new Adw.PreferencesGroup({
+            title: 'Capture and export',
+            description: 'Press Ctrl+Print, then drag to select a region or press Ctrl+A for the full screen.',
         });
+        const requireEdit = new Adw.SwitchRow({
+            title: 'Require an edit before export',
+            subtitle: 'Only allow saving or copying after adding a mark or adjusting the crop.',
+        });
+        settings.bind('require-edit', requireEdit, 'active', Gio.SettingsBindFlags.DEFAULT);
+        editing.add(requireEdit);
         const copy = new Adw.SwitchRow({
             title: 'Clipboard shortcuts',
             subtitle: 'Ctrl+C copies the PNG. Shift+Enter saves and copies it.',
         });
         settings.bind('clipboard-shortcuts', copy, 'active', Gio.SettingsBindFlags.DEFAULT);
-        shortcuts.add(copy);
-        page.add(shortcuts);
+        editing.add(copy);
+        page.add(editing);
         window.add(page);
     }
 }

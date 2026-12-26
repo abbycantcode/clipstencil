@@ -295,6 +295,100 @@ def crop_and_prefix():
     print("Evidence organization: a crop-only edit exported the new bounds with the configured filename prefix.")
 
 
+def adjust_crop():
+    selected_with_sentinel()
+    before = files()
+    key(ord("x"))
+    drag((380, 320), (350, 300))
+    drag((220, 120), (220, 130))
+    key(ord("z"), CONTROL)
+    key(ord("y"), CONTROL)
+    call("Key", "ub", CONTROL, True)
+    drag((210, 220), (220, 230))
+    call("Key", "ub", CONTROL, False)
+    key(0xFF53, SHIFT)  # Move right another 10 px.
+    key(ENTER)
+    output, = wait_for(lambda: files() - before)
+    image = load_png(output.read_bytes())
+    expected = Image.new("RGB", (260, 170), BLUE)
+    expected.paste(PINK, (30, 20, 140, 85))
+    assert image.size == expected.size, image.size
+    assert not ImageChops.difference(image, expected).getbbox(), "Crop adjustments selected the wrong pixels"
+    print("Crop: corner and edge resizing, history, movement and keyboard nudging passed.")
+
+
+def focus_and_duplicate():
+    selected_with_sentinel()
+    before = files()
+    click(mapped_tool("Spotlight"))
+    drag((110, 130), (285, 245))
+    click(mapped_tool("Duplicate"))
+    click(mapped_tool("Delete"))
+    assert not mapped_tool("Duplicate"), "Selection actions remained after deletion"
+    key(ord("r"))
+    redact()
+    key(ord("v"))
+    click((200, 200))
+    key(ord("d"), CONTROL)
+    drag((200, 200), (280, 244))
+    key(ord("z"), CONTROL)
+    key(ord("y"), CONTROL)
+    key(ENTER)
+    output, = wait_for(lambda: files() - before)
+    image = load_png(output.read_bytes())
+    assert image.getpixel((40, 25)) == BLUE, "Clear area was dimmed"
+    assert image.getpixel((202, 76)) != BLUE, "Deleted duplicate still visible"
+    assert image.getpixel((250, 30))[2] < BLUE[2], "Background was not dimmed"
+    assert image.getpixel((115, 80)) == BLACK, "Spotlight exposed the redaction"
+    assert image.getpixel((235, 155)) == BLACK, "Duplicate redaction did not move"
+    assert clipboard(TEXT) == b"test clipboard"
+    print("Spotlight: dimming, duplicate, delete, undo, redo and opaque redactions passed.")
+
+
+def full_screen():
+    call("Fixture", "b", False)
+    call("SeedClipboard")
+    before = files()
+    key(PRINT, CONTROL)
+    wait_for(lambda: mapped_tool("Full screen"))
+    key(ord("a"), CONTROL)
+    wait_for(lambda: mapped_tool("Redact"))
+    key(ENTER)
+    assert files() == before and clipboard(TEXT) == b"test clipboard", "Full screen bypassed the edit requirement"
+    key(ESCAPE)
+
+    key(PRINT, CONTROL)
+    wait_for(lambda: mapped_tool("Full screen"))
+    key(0xFF09)  # Tab to Full screen.
+    key(0x20)  # Activate the focused control.
+    wait_for(lambda: mapped_tool("Redact"))
+    key(ESCAPE)
+
+    schema_dir = Path(os.environ["XDG_DATA_HOME"]) / "gnome-shell" / "extensions" / sys.argv[2] / "schemas"
+    setting = ["gsettings", "--schemadir", str(schema_dir), "set", "org.gnome.shell.extensions.screenshotter",
+               "require-edit"]
+    subprocess.run([*setting, "false"], check=True)
+    try:
+        key(PRINT, CONTROL)
+        click(wait_for(lambda: mapped_tool("Full screen")))
+        x, y = wait_for(lambda: mapped_tool("Select"))
+        drag((x, y + 40), (x + 45, y - 160))
+        assert mapped_tool("Select")[1] < y - 100, "Toolbar did not move"
+        more = mapped_tool("More tools")
+        click(more)
+        assert mapped_tool("More tools") == more, "Opening a panel moved the toolbar"
+        key(ESCAPE)
+        click(mapped_tool("Copy"))
+        image = load_png(wait_for(clipboard))
+        if os.environ.get("SCREENSHOTTER_TEST_HEADLESS"):
+            assert image.size == (1280, 800), image.size
+        assert image.getpixel((160, 190)) == PINK and image.getpixel((80, 200)) == BLUE
+        assert files() == before
+    finally:
+        subprocess.run([*setting, "true"], check=True)
+    print("Full screen: shortcut, default edit requirement, toolbar drag and opt-in unedited copy passed.")
+
+
 def clipstencil():
     selected_with_sentinel()
     assert not files() and clipboard(TEXT) == b"test clipboard", "Capture published the original"
@@ -345,6 +439,9 @@ def clipstencil():
     toolbar_controls()
     reposition_marks_and_style_text()
     crop_and_prefix()
+    adjust_crop()
+    focus_and_duplicate()
+    full_screen()
 
     folder = output.parent
     folder.rename(folder.with_name("saved-backup"))

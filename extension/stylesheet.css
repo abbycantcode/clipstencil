@@ -1,86 +1,135 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 .screenshotter-shade {
-    background-color: rgba(12, 13, 18, 0.54);
+    background-color: rgba(9, 12, 20, 0.60);
 }
 
 .screenshotter-selection {
-    border: 1px solid rgba(255, 255, 255, 0.92);
+    border: 1px solid #b9f6e0;
 }
 
 .screenshotter-object-selection {
-    border: 1px dashed #b7ddca;
+    border: 1px dashed #64e7be;
 }
 
-.screenshotter-handle {
-    background-color: #edf5f0;
-    border: 1px solid #344c41;
+.screenshotter-handle,
+.screenshotter-crop-handle {
+    background-color: #c2ffeb;
+    border: 1px solid #14372f;
     border-radius: 4px;
 }
 
+.screenshotter-crop-handle {
+    width: 9px;
+    height: 9px;
+    border-radius: 3px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
 .screenshotter-toolbar,
+.screenshotter-readout,
 .screenshotter-hint,
 .screenshotter-text-entry {
-    color: #edf1ee;
-    background-color: #252829;
-    border: 1px solid #555d59;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32);
+    color: #f6f8fc;
+    background-color: #1b1e27;
+    border: 1px solid #454b58;
+    box-shadow: 0 5px 16px rgba(0, 0, 0, 0.38);
 }
 
 .screenshotter-toolbar {
     font-size: 10pt;
-    border-radius: 10px;
-    padding: 4px;
-    spacing: 4px;
+    border-radius: 15px;
+    padding: 7px;
+    spacing: 6px;
 }
 
+.screenshotter-editor,
 .screenshotter-prompt,
 .screenshotter-dock,
-.screenshotter-styles {
-    spacing: 5px;
+.screenshotter-styles,
+.screenshotter-caption {
+    spacing: 6px;
 }
 
 .screenshotter-prompt {
-    padding-left: 7px;
+    spacing: 9px;
     font-weight: 600;
 }
 
-.screenshotter-prompt StLabel {
-    margin-right: 4px;
-}
-
-.screenshotter-group {
-    spacing: 1px;
+.screenshotter-group,
+.screenshotter-more {
+    spacing: 2px;
 }
 
 .screenshotter-divider {
     width: 1px;
-    height: 16px;
-    margin: 0 3px;
-    background-color: #505854;
+    height: 19px;
+    margin: 0 5px;
+    background-color: #414654;
+}
+
+.screenshotter-status {
+    background-color: #272c37;
+    border-radius: 9px;
+    padding: 3px 11px;
+    height: 28px;
+    spacing: 8px;
+    font-size: 9.5pt;
+}
+
+.screenshotter-name {
+    font-weight: 700;
+    color: #8ceccd;
+}
+
+.screenshotter-tip {
+    margin-left: 3px;
+    color: #c7cdda;
+}
+
+.screenshotter-key {
+    color: #d3d9e5;
+    font-size: 8pt;
+    font-weight: 700;
+    padding: 1px 5px;
+    background-color: #383e4c;
+    border-radius: 4px;
+    border: 1px solid #4b5263;
+}
+
+.screenshotter-size,
+.screenshotter-readout {
+    font-size: 9pt;
+    font-weight: 600;
+    color: #dee4f0;
 }
 
 .screenshotter-panels {
-    padding: 3px;
-    spacing: 3px;
-    background-color: #2d3230;
-    border-radius: 6px;
+    padding: 5px;
+    spacing: 4px;
+    background-color: #272c37;
+    border-radius: 9px;
 }
 
 .screenshotter-notice {
-    padding: 4px 6px;
-    color: #e0e8e2;
+    padding: 3px 6px;
+    font-weight: 600;
 }
 
 .screenshotter-button {
     padding: 0;
     border: 1px solid transparent;
-    border-radius: 5px;
-    color: #e0e8e2;
+    border-radius: 8px;
+    color: #e7ebf3;
+    font-weight: 600;
 }
 
-.screenshotter-icon-button,
+.screenshotter-icon-button {
+    width: 35px;
+    height: 35px;
+}
+
 .screenshotter-swatch {
-    width: 29px;
+    width: 30px;
     height: 30px;
 }
 
@@ -89,85 +138,124 @@
     width: 26px;
 }
 
+.screenshotter-extra {
+    width: 100px;
+    padding: 6px 10px;
+}
+
+.screenshotter-compact .screenshotter-extra {
+    width: 82px;
+    padding: 5px 3px;
+    font-size: 9pt;
+}
+
+.screenshotter-compact .screenshotter-prompt {
+    spacing: 5px;
+}
+
+.screenshotter-save,
+.screenshotter-secondary,
+.screenshotter-text-button,
+.screenshotter-action {
+    padding: 0 11px;
+}
+
+.screenshotter-save,
+.screenshotter-secondary {
+    margin: 0 2px;
+    min-height: 35px;
+    background-color: #343947;
+    color: #f5f7fc;
+    font-weight: 700;
+}
+
+.screenshotter-action {
+    border-radius: 6px;
+    padding: 0 7px;
+}
+
+.screenshotter-style-button {
+    background-color: #393f4e;
+}
+
 .screenshotter-button:hover {
-    background-color: #3d4641;
-    color: #ffffff;
+    background-color: #404758;
+    color: white;
 }
 
 .screenshotter-button:active {
-    background-color: #47574e;
+    background-color: #50596c;
 }
 
 .screenshotter-button:checked {
-    color: #d8f0e1;
-    background-color: #3b5147;
-    border-color: #698578;
-}
-
-.screenshotter-button:focus {
-    border-color: #cce9da;
+    color: #a0fadd;
+    background-color: #25483f;
+    border-color: #4c9e86;
 }
 
 .screenshotter-save {
-    background-color: #b7dcca;
-    color: #182a22;
-    font-weight: 700;
-    padding: 0 11px;
-    margin: 0 3px;
+    background-color: #87eac9;
+    color: #0e2d24;
 }
 
 .screenshotter-save:hover,
 .screenshotter-save:focus {
-    background-color: #d0ecde;
-    color: #182a22;
+    background-color: #b0f6df;
+    color: #102920;
+}
+
+.screenshotter-button:focus {
+    border-color: #d8fff2;
 }
 
 .screenshotter-button:insensitive {
-    color: #899590;
+    color: #747d90;
 }
 
-.screenshotter-save:insensitive {
-    background-color: #333a36;
-    color: #9faea6;
+.screenshotter-save:insensitive,
+.screenshotter-secondary:insensitive {
+    background-color: #292e39;
+    color: #939bae;
 }
 
 .screenshotter-chip {
-    width: 14px;
-    height: 14px;
-    border: 1px solid rgba(255, 255, 255, 0.40);
-    border-radius: 8px;
+    width: 16px;
+    height: 16px;
+    border: 1px solid rgba(255, 255, 255, 0.56);
+    border-radius: 9px;
+}
+
+.screenshotter-style-button .screenshotter-chip {
+    width: 13px;
+    height: 13px;
 }
 
 .screenshotter-line {
-    width: 14px;
+    width: 17px;
     border-radius: 4px;
-    background-color: #e0e8e2;
-}
-
-.screenshotter-text-button {
-    padding: 0 7px;
-    font-weight: 600;
+    background-color: #ecf0fa;
 }
 
 .screenshotter-fonts {
-    spacing: 3px;
+    spacing: 4px;
 }
 
 .screenshotter-fonts .screenshotter-text-button {
     padding: 0 8px;
-    min-height: 26px;
+    min-height: 28px;
 }
 
+.screenshotter-readout,
 .screenshotter-hint {
-    border-radius: 5px;
-    padding: 4px 7px;
+    border-radius: 8px;
+    padding: 5px 9px;
     font-size: 9pt;
 }
 
 .screenshotter-text-entry {
-    border: 2px solid #b7ddca;
-    border-radius: 7px;
+    border: 2px solid #87eac9;
+    border-radius: 9px;
     padding: 6px 9px;
-    selection-background-color: #3d584a;
-    selected-color: #ffffff;
+    selection-background-color: #365e54;
+    selected-color: white;
 }
