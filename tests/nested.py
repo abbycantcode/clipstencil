@@ -117,8 +117,12 @@ def redact():
     drag((135, 155), (255, 230))
 
 
-def assert_edited(data):
+def assert_edited(data, board=True):
     image = load_png(data)
+    if board:
+        assert image.size == (322, 232), image.size
+        assert image.getpixel((0, 0)) != image.getpixel((321, 231)), "Missing gradient"
+        image = image.crop((16, 16, 306, 216))
     assert image.size == (290, 200), image.size
     expected = Image.new("RGB", image.size, BLUE)
     expected.paste(BLACK, (45, 35, 165, 110))
@@ -345,6 +349,12 @@ def focus_and_duplicate():
     print("Spotlight: dimming, duplicate, delete, undo, redo and opaque redactions passed.")
 
 
+def set_preference(name, enabled):
+    schema_dir = Path(os.environ["XDG_DATA_HOME"]) / "gnome-shell" / "extensions" / sys.argv[2] / "schemas"
+    subprocess.run(["gsettings", "--schemadir", str(schema_dir), "set", "org.gnome.shell.extensions.screenshotter",
+                    name, "true" if enabled else "false"], check=True)
+
+
 def full_screen():
     call("Fixture", "b", False)
     call("SeedClipboard")
@@ -364,10 +374,7 @@ def full_screen():
     wait_for(lambda: mapped_tool("Redact"))
     key(ESCAPE)
 
-    schema_dir = Path(os.environ["XDG_DATA_HOME"]) / "gnome-shell" / "extensions" / sys.argv[2] / "schemas"
-    setting = ["gsettings", "--schemadir", str(schema_dir), "set", "org.gnome.shell.extensions.screenshotter",
-               "require-edit"]
-    subprocess.run([*setting, "false"], check=True)
+    set_preference("require-edit", False)
     try:
         key(PRINT, CONTROL)
         click(wait_for(lambda: mapped_tool("Full screen")))
@@ -385,7 +392,7 @@ def full_screen():
         assert image.getpixel((160, 190)) == PINK and image.getpixel((80, 200)) == BLUE
         assert files() == before
     finally:
-        subprocess.run([*setting, "true"], check=True)
+        set_preference("require-edit", True)
     print("Full screen: shortcut, default edit requirement, toolbar drag and opt-in unedited copy passed.")
 
 
@@ -435,6 +442,8 @@ def clipstencil():
         assert clipboard(TEXT) == b"test clipboard", "Disabled Shift+Enter changed the clipboard"
         print("Store build: clipboard shortcuts are disabled, and the explicit Copy button works.")
 
+    # Exercise exact-size exports with the board disabled.
+    set_preference("background-board", False)
     annotation_toolbar()
     toolbar_controls()
     reposition_marks_and_style_text()
@@ -451,7 +460,7 @@ def clipstencil():
     key(ENTER)
     assert clipboard(TEXT) == b"test clipboard", "Failed save published to clipboard"
     copy_edited()
-    assert_edited(wait_for(clipboard))
+    assert_edited(wait_for(clipboard), board=False)
     print("Failed save: the editing session stayed open and allowed an explicit copy.")
 
     subprocess.run(["gnome-extensions", "prefs", sys.argv[2]], check=True, timeout=10)

@@ -1,7 +1,7 @@
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 
-const {pixelBounds, pixelRedactions, flattenPixbuf, encodePng} = await import('../extension/png.js').catch(error => {
+const {boardPadding, pixelBounds, pixelRedactions, flattenPixbuf, encodePng} = await import('../extension/png.js').catch(error => {
     throw new Error(`PNG renderer unavailable: ${error.message}`);
 });
 
@@ -38,4 +38,24 @@ equal(rgba(png, 3, 5), [255, 51, 102, 255], 'pixel next to mask');
 equal(rgba(source, 0, 2), [255, 51, 102, 255], 'source stays intact in memory');
 equal(png.get_option('tEXt::Source'), null, 'source metadata is omitted');
 
-print('PNG tests passed: scale rounding, edge clipping, opaque replacement, and no source metadata.');
+equal(boardPadding(8, 6), 12, 'minimum padding');
+equal(boardPadding(800, 1280), 64, 'padding follows the short edge');
+equal(boardPadding(3840, 2160), 96, 'maximum padding');
+
+const layer = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, true, 8, 8, 6);
+layer.fill(0x2288ffff);
+const framed = flattenPixbuf(source, crop, layer, [mask], true);
+const framedBytes = await encodePng(framed, null);
+const board = GdkPixbuf.Pixbuf.new_from_stream(Gio.MemoryInputStream.new_from_bytes(framedBytes), null);
+equal([board.get_width(), board.get_height()], [32, 30], 'board surrounds the crop');
+equal(board.get_option('tEXt::Source'), null, 'board omits source metadata');
+equal(rgba(board, 0, 0)[3], 255, 'opaque background');
+equal(rgba(board, 0, 0)[0] > rgba(board, 31, 29)[0], true, 'diagonal gradient');
+for (let y = 0; y < 6; y++) {
+    for (let x = 0; x < 8; x++) {
+        const expected = x < 3 && y >= 2 ? [0, 0, 0, 255] : [34, 136, 255, 255];
+        equal(rgba(board, 12 + x, 12 + y), expected, 'annotations and opaque redactions reach crop edges');
+    }
+}
+
+print('PNG tests passed: scale rounding, edge clipping, background board, opaque replacement, and no source metadata.');

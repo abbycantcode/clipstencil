@@ -16,6 +16,10 @@
       <summary>Screenshot filename prefix</summary>
       <description>An empty setting uses Screenshot before the timestamp.</description>
     </key>
+    <key name="background-board" type="b">
+      <default>true</default>
+      <summary>Add a background board to saved and copied screenshots</summary>
+    </key>
     <key name="require-edit" type="b">
       <default>true</default>
       <summary>Require a visible mark or crop change before export</summary>

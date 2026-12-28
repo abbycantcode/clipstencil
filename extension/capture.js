@@ -12,7 +12,7 @@ import {adjustCrop, cropHandleAt, cropHandles} from './crop.js';
 import {bendPoint, isRegion, isShape, markBounds, markContains, markHandles, markHitsCrop, nextStep, paintMarks,
     rectBetween, remapMark, renderPixbuf, resizeMark, snapEndpoint, textFont,
     DEFAULT_FONT, TOOLS} from './marks.js';
-import {encodePng, flattenPixbuf, pixelBounds, pixelRedactions} from './png.js';
+import {boardPadding, encodePng, flattenPixbuf, pixelBounds, pixelRedactions} from './png.js';
 import {Toolbar} from './toolbar.js';
 
 const TITLE = 'Clipstencil';
@@ -100,6 +100,7 @@ export class CaptureSession {
         this._selected = -1;
         this._tool = 'redact';
         this._requireEdit = settings.get_boolean('require-edit');
+        this._board = settings.get_boolean('background-board');
         this._style = {...DEFAULT_STYLE};
         this._monitorSignal = Main.layoutManager.connect('monitors-changed', () => this.destroy());
         this._sessionSignal = Main.sessionMode.connect('updated', () => {
@@ -699,7 +700,9 @@ export class CaptureSession {
     }
 
     _sizeLabel(rect) {
-        return `${dimensions(this._pixelCrop(rect)).join(' × ')} px`;
+        const [width, height] = dimensions(this._pixelCrop(rect));
+        const margin = this._board ? 2 * boardPadding(width, height) : 0;
+        return `${width + margin} × ${height + margin} px`;
     }
 
     _hasCropEdit(crop = this._pixelCrop(this._crop)) {
@@ -904,7 +907,7 @@ export class CaptureSession {
             memory.close(null);
         }
         this._cancellable.set_error_if_cancelled();
-        return encodePng(flattenPixbuf(source, crop, layer, masks), this._cancellable);
+        return encodePng(flattenPixbuf(source, crop, layer, masks, this._board), this._cancellable);
     }
 
     async _export(save, copy) {

@@ -55,6 +55,12 @@ export default class ClipstencilPreferences extends ExtensionPreferences {
             title: 'Capture and export',
             description: 'Press Ctrl+Print, then drag to select a region or press Ctrl+A for the full screen.',
         });
+        const board = new Adw.SwitchRow({
+            title: 'Background board',
+            subtitle: 'Frame saved and copied screenshots with a blue-gray background and a soft shadow.',
+        });
+        settings.bind('background-board', board, 'active', Gio.SettingsBindFlags.DEFAULT);
+        editing.add(board);
         const requireEdit = new Adw.SwitchRow({
             title: 'Require an edit before export',
             subtitle: 'Only allow saving or copying after adding a mark or adjusting the crop.',

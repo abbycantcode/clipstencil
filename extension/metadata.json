@@ -4,5 +4,5 @@
   "description": "Press Ctrl+Print to capture a region or a full screen. Adjust the crop, spotlight details, add annotations and redact sensitive information before saving or copying a PNG. Captures stay in memory until export.",
   "shell-version": ["46"],
   "settings-schema": "org.gnome.shell.extensions.screenshotter",
-  "version": 6
+  "version": 7
 }

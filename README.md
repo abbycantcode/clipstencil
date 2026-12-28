@@ -34,7 +34,9 @@ Clipstencil was previously called Screenshotter. It uses the same extension ID a
 
 The editor holds the original capture in memory. On export it replaces redacted pixels with opaque black and produces a single flattened PNG. **Use Redact for private information.** Spotlight dims the surroundings for emphasis and leaves details readable.
 
-The pixel readout shows the output dimensions as you drag. Press **X** to adjust the crop. Drag a corner or edge handle to resize, **Ctrl+drag** inside to move, or drag elsewhere to draw a fresh crop. Marks stay anchored to the screen. The arrow keys move the crop by 1 px, or 10 px with **Shift**.
+Saved and copied PNGs include a blue-gray background, a thin white border, and a soft shadow. The board adds space around the screenshot and preserves every pixel of the crop. The pixel readout includes this extra space. Turn off **Background board** in Preferences to export at the exact crop size.
+
+Press **X** to adjust the crop. Drag a corner or edge handle to resize, **Ctrl+drag** inside to move, or drag elsewhere to draw a fresh crop. Marks stay anchored to the screen. The arrow keys move the crop by 1 px, or 10 px with **Shift**.
 
 Drag the dotted grip on the toolbar to move it out of the way. Hover over an icon or focus it with **Tab** to see its name and shortcut. Press **Space** to activate the focused button. Open **More tools** for the full set.
 

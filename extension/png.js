@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
+import Rsvg from 'gi://Rsvg';
 
 export function pixelBounds(rect, scaleX, scaleY, width, height) {
     const clamp = (value, size) => Math.min(size, Math.max(0, value));
@@ -27,13 +28,50 @@ export function pixelRedactions(rectangles, crop, scaleX, scaleY, width, height)
         .filter(Boolean);
 }
 
-export function flattenPixbuf(source, crop, annotations, masks) {
+export function boardPadding(width, height) {
+    return Math.max(12, Math.min(96, Math.round(Math.min(width, height) * 0.08)));
+}
+
+function renderBoard(width, height, padding) {
+    const outerWidth = width + padding * 2;
+    const outerHeight = height + padding * 2;
+    const rim = Math.max(1, Math.round(padding / 24));
+    const frame = `x="${padding - rim}" y="${padding - rim}" width="${width + 2 * rim}" height="${height + 2 * rim}" rx="${rim * 1.5}"`;
+
+    // Feather the shadow with translucent strokes around the perimeter.
+    // This avoids a full-screen blur on the Shell thread.
+    const shadows = [];
+    const spread = Math.round(padding * 0.6);
+    for (let i = 1; i <= spread; i++) {
+        const opacity = 0.38 * (1 - i / (spread + 1)) / spread;
+        shadows.push(`<rect ${frame} stroke-width="${2 * i}" stroke-opacity="${opacity}" transform="translate(0 ${i * 0.45})"/>`);
+    }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${outerWidth}" height="${outerHeight}">
+        <defs>
+            <linearGradient id="mist" x2="100%" y2="100%">
+                <stop stop-color="#edf3f8"/>
+                <stop offset="0.5" stop-color="#d9e5ef"/>
+                <stop offset="1" stop-color="#c8cfe5"/>
+            </linearGradient>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#mist)"/>
+        <g fill="none" stroke="#182c49" stroke-linejoin="round">${shadows.join('')}</g>
+        <rect ${frame} fill="#ffffff"/>
+    </svg>`;
+    return Rsvg.Handle.new_from_data(new TextEncoder().encode(svg)).get_pixbuf();
+}
+
+export function flattenPixbuf(source, crop, annotations, masks, board = false) {
     const width = crop.right - crop.left;
     const height = crop.bottom - crop.top;
     if (width !== source.get_width() || height !== source.get_height())
         throw new Error('Captured pixels do not match the selected region');
 
-    const output = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, source.get_has_alpha(), 8, width, height);
+    const padding = board ? boardPadding(width, height) : 0;
+    const image = board ? renderBoard(width, height, padding)
+        : GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, source.get_has_alpha(), 8, width, height);
+    // Work in crop coordinates so the board never scales or clips a redaction.
+    const output = board ? image.new_subpixbuf(padding, padding, width, height) : image;
     source.copy_area(0, 0, width, height, output, 0, 0);
     if (annotations) {
         if (annotations.get_width() !== width || annotations.get_height() !== height)
@@ -45,7 +83,7 @@ export function flattenPixbuf(source, crop, annotations, masks) {
         output.new_subpixbuf(left - crop.left, top - crop.top, right - left, bottom - top)
             .fill(0x000000ff);
     }
-    return output;
+    return image;
 }
 
 export async function encodePng(pixbuf, cancellable) {

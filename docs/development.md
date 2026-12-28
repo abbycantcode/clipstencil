@@ -19,7 +19,7 @@ gjs -m tests/marks.js
 tools/package.sh
 ```
 
-The PNG tests cover pixel rounding, clipping, opaque replacement, and removal of source metadata. The mark tests cover the renderers, overlapping spotlights, crop handles, and coordinate changes. GitHub Actions runs both suites on Ubuntu 24.04 and verifies the checksums, archive integrity, and packaged JavaScript files for the development, release, and store builds.
+The PNG tests cover pixel rounding, clipping, board padding, opaque replacement, and removal of source metadata. The mark tests cover the renderers, overlapping spotlights, crop handles, and coordinate changes. GitHub Actions runs both suites on Ubuntu 24.04 and verifies the checksums, archive integrity, and packaged JavaScript files for the development, release, and store builds.
 
 ## Test in GNOME Shell
 
