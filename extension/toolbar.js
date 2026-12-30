@@ -33,51 +33,119 @@ const TIPS = {
     step: 'Click to place numbered steps',
 };
 
-function toolIcon(id) {
+export function toolIcon(id) {
     return new Gio.FileIcon({file: ICONS.get_child(`${id}-symbolic.svg`)});
 }
 
-function icon(name) {
+export function icon(name) {
     return new St.Icon({icon_name: name, icon_size: 16, y_align: CENTER});
 }
 
-function label(text, styleClass = '') {
+export function label(text, styleClass = '') {
     return new St.Label({text, style_class: styleClass, y_align: CENTER});
 }
 
-function captioned(glyph, text) {
+export function captioned(glyph, text) {
     const content = new St.BoxLayout({style_class: 'screenshotter-caption'});
     content.add_child(glyph);
     content.add_child(label(text));
     return content;
 }
 
-function box(parent, styleClass, properties = {}) {
+export function box(parent, styleClass, properties = {}) {
     const actor = new St.BoxLayout({style_class: styleClass, ...properties});
     parent.add_child(actor);
     return actor;
 }
 
-function divider(parent) {
+export function divider(parent) {
     const line = new St.Widget({style_class: 'screenshotter-divider', y_align: CENTER});
     parent.add_child(line);
     return line;
 }
 
-function enable(button, enabled) {
+export function enable(button, enabled) {
     button.reactive = button.can_focus = Boolean(enabled);
 }
 
-export class Toolbar {
-    constructor(actions, copyKeys) {
-        this.actor = new St.BoxLayout({
-            vertical: true, reactive: true, style_class: 'screenshotter-toolbar',
-        });
+// Shared button styling, accessibility, hover and keyboard hints.
+export class ToolButtons {
+    constructor(actor) {
+        this.actor = actor;
         this.hint = new St.Label({visible: false, style_class: 'screenshotter-hint'});
         this.actor.connect('destroy', () => {
             if (this._hintSource)
                 GLib.Source.remove(this._hintSource);
         });
+    }
+
+    _button(group, child, label, shortcut, action, kind = 'icon-button', tip = label) {
+        const button = new St.Button({
+            child, accessible_name: label, can_focus: true, track_hover: true,
+            style_class: `screenshotter-button screenshotter-${kind}`,
+        });
+        if (shortcut)
+            button.get_accessible().accessible_description = shortcut;
+        const hint = {button, text: shortcut ? `${tip}  (${shortcut})` : tip};
+        button.connect('notify::hover', () => {
+            if (button.hover)
+                this._hover = hint;
+            else if (this._hover === hint)
+                this._hover = null;
+            this._scheduleHint();
+        });
+        button.connect('key-focus-in', () => {
+            this._focus = hint;
+            this._scheduleHint();
+        });
+        button.connect('key-focus-out', () => {
+            this._focus = null;
+            this._scheduleHint();
+        });
+        button.connect('clicked', action);
+        group.add_child(button);
+        return button;
+    }
+
+    positionHint(bounds) {
+        this._hintBounds = bounds;
+        this._scheduleHint();
+    }
+
+    _scheduleHint() {
+        if (this._hintSource)
+            return;
+        this._hintSource = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._hintSource = 0;
+            const target = this._focus?.button.mapped ? this._focus : this._hover;
+            this.hint.visible = Boolean(this.actor.mapped && target?.button.mapped && this._hintBounds);
+            if (!this.hint.visible)
+                return GLib.SOURCE_REMOVE;
+
+            this.hint.text = typeof target.text === 'function' ? target.text() : target.text;
+            const anchor = this._hintBounds.byButton ? target.button : this.actor;
+            const [, anchorY] = anchor.get_transformed_position();
+            const [, anchorHeight] = anchor.get_transformed_size();
+            const [buttonX] = target.button.get_transformed_position();
+            const [buttonWidth] = target.button.get_transformed_size();
+            const [, width] = this.hint.get_preferred_width(-1);
+            const [, height] = this.hint.get_preferred_height(width);
+            const {left, top, right} = this._hintBounds;
+            const center = buttonX + buttonWidth / 2;
+            const hintX = Math.max(left, Math.min(center - width / 2, right - width));
+            const hintY = anchorY - height - 6;
+            this.hint.set_position(Math.round(hintX),
+                Math.round(hintY >= top ? hintY : anchorY + anchorHeight + 6));
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+}
+
+export class Toolbar extends ToolButtons {
+    constructor(actions, copyKeys) {
+        super(new St.BoxLayout({
+            vertical: true, reactive: true, style_class: 'screenshotter-toolbar',
+        }));
 
         this.prompt = box(this.actor, 'screenshotter-prompt');
         const fullScreen = captioned(icon('view-fullscreen-symbolic'), 'Full screen');
@@ -85,11 +153,14 @@ export class Toolbar {
         fullScreen.add_child(this.fullKey);
         this._button(this.prompt, fullScreen,
             'Full screen', 'Ctrl+A', actions.fullScreen, 'secondary');
+        this.collage = this._button(this.prompt, captioned(icon('view-grid-symbolic'), 'Collage'),
+            'Collage', 'M', actions.collage, 'secondary');
+        this.review = this._button(this.prompt, label('Review'), 'Review collage', 'Esc', actions.cancel, 'secondary');
         divider(this.prompt);
         this.prompt.add_child(new St.Icon({gicon: toolIcon('crop'), icon_size: 19, y_align: CENTER}));
         this.promptLabel = label('Drag to select a region');
         this.prompt.add_child(this.promptLabel);
-        this._button(this.prompt, icon('window-close-symbolic'), 'Cancel selection', 'Esc', actions.cancel);
+        this.closePrompt = this._button(this.prompt, icon('window-close-symbolic'), 'Cancel selection', 'Esc', actions.cancel);
 
         this.editor = box(this.actor, 'screenshotter-editor', {vertical: true});
         this.dock = box(this.editor, 'screenshotter-dock');
@@ -179,39 +250,14 @@ export class Toolbar {
         this.undo = this._button(this.output, icon('edit-undo-symbolic'), 'Undo', 'Ctrl+Z', actions.undo);
         this.redo = this._button(this.output, icon('edit-redo-symbolic'), 'Redo', 'Ctrl+Shift+Z', actions.redo);
         divider(this.output);
+        this.combine = this._button(this.output, icon('view-grid-symbolic'),
+            'Add to collage', 'M', actions.collage);
+        this.add = this._button(this.output, label(''), 'Add shot', 'Enter', actions.save, 'save');
         this.copy = this._button(this.output, captioned(icon('edit-copy-symbolic'), 'Copy'),
             'Copy', copyKeys ? 'Ctrl+C' : '', actions.copy, 'secondary');
         this.save = this._button(this.output, captioned(icon('document-save-symbolic'), 'Save PNG'),
             'Save PNG', 'Enter', actions.save, 'save');
         this.cancel = this._button(this.output, icon('window-close-symbolic'), 'Cancel', 'Esc', actions.cancel);
-    }
-
-    _button(group, child, label, shortcut, action, kind = 'icon-button') {
-        const button = new St.Button({
-            child, accessible_name: label, can_focus: true, track_hover: true,
-            style_class: `screenshotter-button screenshotter-${kind}`,
-        });
-        if (shortcut)
-            button.get_accessible().accessible_description = shortcut;
-        const hint = {button, text: shortcut ? `${label}  (${shortcut})` : label};
-        button.connect('notify::hover', () => {
-            if (button.hover)
-                this._hover = hint;
-            else if (this._hover === hint)
-                this._hover = null;
-            this._scheduleHint();
-        });
-        button.connect('key-focus-in', () => {
-            this._focus = hint;
-            this._scheduleHint();
-        });
-        button.connect('key-focus-out', () => {
-            this._focus = null;
-            this._scheduleHint();
-        });
-        button.connect('clicked', action);
-        group.add_child(button);
-        return button;
     }
 
     _togglePanel(panel, layout) {
@@ -226,45 +272,17 @@ export class Toolbar {
         return true;
     }
 
-    positionHint(bounds) {
-        this._hintBounds = bounds;
-        this._scheduleHint();
-    }
-
-    _scheduleHint() {
-        if (this._hintSource)
-            return;
-        this._hintSource = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-            this._hintSource = 0;
-            const target = this._focus?.button.mapped ? this._focus : this._hover;
-            this.hint.visible = Boolean(this.actor.mapped && target?.button.mapped && this._hintBounds);
-            if (!this.hint.visible)
-                return GLib.SOURCE_REMOVE;
-
-            this.hint.text = target.text;
-            const [, toolbarY] = this.actor.get_transformed_position();
-            const [buttonX] = target.button.get_transformed_position();
-            const [buttonWidth] = target.button.get_transformed_size();
-            const [, width] = this.hint.get_preferred_width(-1);
-            const [, height] = this.hint.get_preferred_height(width);
-            const {left, top, right} = this._hintBounds;
-            const center = buttonX + buttonWidth / 2;
-            const hintX = Math.max(left, Math.min(center - width / 2, right - width));
-            const hintY = toolbarY - height - 6;
-            this.hint.set_position(Math.round(hintX),
-                Math.round(hintY >= top ? hintY : toolbarY + this.actor.height + 6));
-            return GLib.SOURCE_REMOVE;
-        });
-    }
-
     fit(availableWidth) {
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-        const compact = availableWidth < 444 * scale;
+        const compact = availableWidth < 570 * scale;
         if (compact)
             this.actor.add_style_class_name('screenshotter-compact');
         else
             this.actor.remove_style_class_name('screenshotter-compact');
-        this.promptLabel.text = compact ? 'Drag a region' : 'Drag to select a region';
+        this.promptLabel.text = this._progress ? `Shot ${this._progress} · Drag a region`
+            : compact ? 'Drag a region' : 'Drag to select a region';
+        this.promptLabel.visible = availableWidth >= 460 * scale;
+        this.collage.child.get_first_child().visible = !compact;
         this.fullKey.visible = !compact;
         if (!this.editor.visible)
             return;
@@ -301,7 +319,14 @@ export class Toolbar {
             this.actor.set_child_above_sibling(this.panels, this.editor);
     }
 
-    update({active, tool, style, target, selected, typing, size, canExport, canUndo, canRedo, busy, message}) {
+    update({active, tool, style, target, selected, typing, size, canExport, canUndo, canRedo, busy, message, progress}) {
+        this._progress = progress;
+        this.closePrompt.visible = this.collage.visible = this.combine.visible = this.save.visible = this.copy.visible = !progress;
+        this.review.visible = this.add.visible = Boolean(progress);
+        this.add.child.text = `Add shot ${progress}`;
+        enable(this.add, !busy);
+        enable(this.combine, !busy);
+        enable(this.collage, !busy);
         this.actor.reactive = active;
         this.prompt.visible = !active;
         this.editor.visible = active;

@@ -4,6 +4,6 @@ Use [GitHub Issues](https://github.com/abbycantcode/clipstencil/issues) for bugs
 
 If a problem exposes data that Clipstencil should have covered or kept local, follow the [security reporting instructions](SECURITY.md).
 
-For a pull request, describe what changes for users and how you tested it. Run the PNG and mark tests for code changes. Run the GNOME integration test for changes to the overlay, keyboard, or export behavior. The [development guide](docs/development.md) lists the commands and dependencies.
+For a pull request, describe what changes for users and how you tested it. Run the PNG, mark, and collage tests for code changes. Run the GNOME integration test for changes to the overlay, keyboard, or export behavior. The [development guide](docs/development.md) lists the commands and dependencies.
 
 The [release guide](docs/releasing.md) covers building and publishing a release.

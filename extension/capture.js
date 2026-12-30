@@ -12,7 +12,9 @@ import {adjustCrop, cropHandleAt, cropHandles} from './crop.js';
 import {bendPoint, isRegion, isShape, markBounds, markContains, markHandles, markHitsCrop, nextStep, paintMarks,
     rectBetween, remapMark, renderPixbuf, resizeMark, snapEndpoint, textFont,
     DEFAULT_FONT, TOOLS} from './marks.js';
-import {boardPadding, encodePng, flattenPixbuf, pixelBounds, pixelRedactions} from './png.js';
+import {boardPadding, encodeImage, flattenPixbuf, pixelBounds, pixelRedactions} from './png.js';
+import {newCollage, renderCollage} from './collage.js';
+import {CollagePanel} from './collagePanel.js';
 import {Toolbar} from './toolbar.js';
 
 const TITLE = 'Clipstencil';
@@ -62,7 +64,7 @@ function hasInk(layer) {
     return false;
 }
 
-async function savePng(bytes, directory, prefix, cancellable) {
+async function saveImage(bytes, directory, prefix, format, cancellable) {
     const pictures = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES)
         ?? GLib.get_home_dir();
     const path = directory || GLib.build_filenamev([pictures, 'Screenshots']);
@@ -74,7 +76,7 @@ async function savePng(bytes, directory, prefix, cancellable) {
     const time = GLib.DateTime.new_now_local().format('%Y-%m-%d %H-%M-%S');
     const id = GLib.uuid_string_random().slice(0, 8);
     const label = [...prefix.replace(/[/\\\u0000-\u001f\u007f]/g, '-').trim()].slice(0, 36).join('') || 'Screenshot';
-    const file = folder.get_child(`${label} ${time} ${id}.png`);
+    const file = folder.get_child(`${label} ${time} ${id}.${format === 'JPEG' ? 'jpg' : 'png'}`);
     await new Promise((resolve, reject) => {
         file.replace_contents_bytes_async(bytes, null, false, Gio.FileCreateFlags.PRIVATE,
             cancellable, (source, result) => {
@@ -110,6 +112,7 @@ export class CaptureSession {
     }
 
     async open() {
+        this.paused = false;
         const [content, scale] = await new Shell.Screenshot().screenshot_stage_to_content();
         if (this._cancellable.is_cancelled())
             return;
@@ -160,8 +163,18 @@ export class CaptureSession {
         this._overlay.grab_key_focus();
         this._overlay.connect('key-press-event', (_actor, event) => this._onKey(event));
         this._overlay.connect('captured-event', (_actor, event) => {
+            if (this._panel && this._exporting && [Clutter.EventType.BUTTON_PRESS,
+                Clutter.EventType.KEY_PRESS, Clutter.EventType.TOUCH_BEGIN].includes(event.type()))
+                return Clutter.EVENT_STOP;
             if (event.type() === Clutter.EventType.MOTION)
                 this._updateCursor(event.get_coords(), global.stage.get_event_actor(event));
+            if (this._panel?.handleDrag(event)) {
+                if (event.type() !== Clutter.EventType.MOTION) {
+                    const [x, y] = global.get_pointer();
+                    this._updateCursor([x, y], global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y));
+                }
+                return Clutter.EVENT_STOP;
+            }
             return this._textKey(event);
         });
         this._canvas.connect('button-press-event', (_actor, event) => this._onPress(event));
@@ -182,9 +195,10 @@ export class CaptureSession {
             duplicate: () => this._duplicate(),
             remove: () => this._remove(),
             edit: () => this._editLabel(),
-            save: () => this._export(true, false),
+            save: () => this._confirm(),
             copy: () => this._export(false, true),
-            cancel: () => this.destroy(),
+            collage: () => this._startCollage(),
+            cancel: () => this._cancelShot(),
         }, this._settings.get_boolean('clipboard-shortcuts'));
         this._overlay.add_child(this._toolbar.actor);
         this._overlay.add_child(this._toolbar.hint);
@@ -211,6 +225,74 @@ export class CaptureSession {
             this._toolbarDrag = null;
             return Clutter.EVENT_STOP;
         });
+    }
+
+    _startCollage() {
+        if (this._exporting || this._gesture || this._collage)
+            return;
+        this._collage = newCollage(this._board);
+        this._slot = 0;
+        if (this._crop)
+            this._confirm();
+        else
+            this._review();
+    }
+
+    _cancelShot() {
+        if (this._exporting)
+            return;
+        if (this._collage)
+            this._review();
+        else
+            this.destroy();
+    }
+
+    _review() {
+        this._finishText(false, {refresh: false});
+        this._crop = this._initialCrop = this._toolbarPosition = null;
+        this._marks = [];
+        this._undo = [];
+        this._redo = [];
+        this._selected = -1;
+        this._tool = 'redact';
+        this._hideTools = false;
+        this._toolbar.closePanel();
+        this._refresh();
+        this._toolbar.actor.hide();
+        this._toolbar.hint.hide();
+        this._overlay.grab_key_focus();
+        const [x, y] = global.get_pointer();
+        this._panel = new CollagePanel(this._collage, {
+            copyKeys: this._settings.get_boolean('clipboard-shortcuts'),
+            cancel: () => this._cancelCollage(),
+            capture: index => this._captureShot(index),
+            pause: () => {
+                this._slot = this._collage.shots.length;
+                this._releaseOverlay();
+                this.paused = true;
+            },
+            export: (save, copy) => this._export(save, copy),
+        }, this._monitorAt(x, y));
+        this._overlay.add_child(this._panel.actor);
+        this._panel.update(this._slot);
+        this._updateCursor([x, y], this._panel.actor);
+    }
+
+    _captureShot(index) {
+        this._slot = index;
+        this._panel.actor.destroy();
+        this._panel = null;
+        this._overlay.grab_key_focus();
+        this._refresh();
+    }
+
+    _cancelCollage() {
+        if (this._collage.shots.length) {
+            this.destroy();
+        } else {
+            this._collage = null;
+            this._captureShot(0);
+        }
     }
 
     _addActor(styleClass) {
@@ -392,6 +474,8 @@ export class CaptureSession {
                 cursor = Meta.Cursor.MOVE_OR_RESIZE_WINDOW;
             else
                 cursor = Meta.Cursor.CROSSHAIR;
+        } else if (this._panel) {
+            cursor = RESIZE_CURSORS[this._panel.cursorEdge(actor)] ?? Meta.Cursor.DEFAULT;
         } else if (actor === this._toolbar.status || this._toolbarDrag) {
             cursor = Meta.Cursor.MOVE_OR_RESIZE_WINDOW;
         } else if (this._textEntry && actor && this._textEntry.contains(actor)) {
@@ -628,7 +712,7 @@ export class CaptureSession {
     }
 
     _onKey(event) {
-        if (this._toolbarDrag)
+        if (this._toolbarDrag || this._exporting)
             return Clutter.EVENT_STOP;
         if (this._textEntry)
             return Clutter.EVENT_PROPAGATE;
@@ -637,12 +721,34 @@ export class CaptureSession {
         const control = modifiers & Clutter.ModifierType.CONTROL_MASK;
         const alt = modifiers & Clutter.ModifierType.MOD1_MASK;
         const shift = modifiers & Clutter.ModifierType.SHIFT_MASK;
-        if ([Clutter.KEY_Tab, Clutter.KEY_ISO_Left_Tab].includes(symbol) && this._toolbar.actor.visible) {
+        if ([Clutter.KEY_Tab, Clutter.KEY_ISO_Left_Tab].includes(symbol) && (this._panel || this._toolbar.actor.visible)) {
             const direction = shift ? St.DirectionType.TAB_BACKWARD : St.DirectionType.TAB_FORWARD;
-            this._toolbar.actor.navigate_focus(global.stage.get_key_focus(), direction, true);
+            (this._panel?.box ?? this._toolbar.actor).navigate_focus(global.stage.get_key_focus(), direction, true);
             return Clutter.EVENT_STOP;
         }
-        if (symbol === Clutter.KEY_Escape && !this._exporting) {
+        if (this._panel) {
+            if (this._panel.editingCanvas)
+                return Clutter.EVENT_PROPAGATE;
+            const {shots, count} = this._collage;
+            if (!control && !alt && NUDGE.has(symbol) && this._panel.nudge(NUDGE.get(symbol), shift ? 10 : 1))
+                return Clutter.EVENT_STOP;
+            if (symbol === Clutter.KEY_Escape) {
+                if (!this._panel.closeStyle())
+                    this._cancelCollage();
+            } else if ([Clutter.KEY_Return, Clutter.KEY_KP_Enter].includes(symbol)) {
+                if (shots.length < count)
+                    this._captureShot(shots.length);
+                else
+                    this._export(true, Boolean(shift && this._settings.get_boolean('clipboard-shortcuts')));
+            } else if (control && [Clutter.KEY_c, Clutter.KEY_C].includes(symbol)
+                && shots.length === count && this._settings.get_boolean('clipboard-shortcuts')) {
+                this._export(false, true);
+            } else {
+                return Clutter.EVENT_PROPAGATE;
+            }
+            return Clutter.EVENT_STOP;
+        }
+        if (symbol === Clutter.KEY_Escape) {
             if (this._gesture) {
                 this._gesture = null;
                 this._refresh();
@@ -650,16 +756,18 @@ export class CaptureSession {
                 this._overlay.grab_key_focus();
                 this._refresh();
             } else {
-                this.destroy();
+                this._cancelShot();
             }
+        } else if (!control && !alt && [Clutter.KEY_m, Clutter.KEY_M].includes(symbol)) {
+            this._startCollage();
         } else if (control && !this._crop && [Clutter.KEY_a, Clutter.KEY_A].includes(symbol)) {
             this._fullScreen();
         } else if (control && [Clutter.KEY_d, Clutter.KEY_D].includes(symbol)) {
             this._duplicate();
         } else if (symbol === Clutter.KEY_Return || symbol === Clutter.KEY_KP_Enter) {
-            this._export(true, Boolean(shift && this._settings.get_boolean('clipboard-shortcuts')));
+            this._confirm(Boolean(shift && this._settings.get_boolean('clipboard-shortcuts')));
         } else if (control && [Clutter.KEY_c, Clutter.KEY_C].includes(symbol)) {
-            if (this._settings.get_boolean('clipboard-shortcuts'))
+            if (!this._collage && this._settings.get_boolean('clipboard-shortcuts'))
                 this._export(false, true);
         } else if (control && [Clutter.KEY_z, Clutter.KEY_Z].includes(symbol)) {
             if (shift)
@@ -701,7 +809,7 @@ export class CaptureSession {
 
     _sizeLabel(rect) {
         const [width, height] = dimensions(this._pixelCrop(rect));
-        const margin = this._board ? 2 * boardPadding(width, height) : 0;
+        const margin = this._board && !this._collage ? 2 * boardPadding(width, height) : 0;
         return `${width + margin} × ${height + margin} px`;
     }
 
@@ -715,8 +823,10 @@ export class CaptureSession {
             crop, this._scaleX, this._scaleY, this._imageWidth, this._imageHeight);
     }
 
+    // A multi-shot composition is itself an edit. A single tile can only
+    // be added to the in-memory preview, never saved or copied on its own.
     _canExport() {
-        return Boolean(this._crop && (!this._requireEdit || this._hasCropEdit() || this._redactions().length
+        return Boolean(this._crop && (this._collage || !this._requireEdit || this._hasCropEdit() || this._redactions().length
             || this._marks.some(mark => mark.tool !== 'redact' && markHitsCrop(mark, this._crop))));
     }
 
@@ -731,6 +841,7 @@ export class CaptureSession {
             selected: Boolean(target && !this._textEntry), typing: Boolean(this._textEntry),
             canUndo: this._undo.length > 0, canRedo: this._redo.length > 0,
             busy: this._exporting, message,
+            progress: this._collage ? `${this._slot + 1} of ${this._collage.count}` : '',
         });
         this._toolbar.actor.visible = this._gesture?.type !== 'crop' && (!this._hideTools || Boolean(message));
         this._positionToolbar();
@@ -893,7 +1004,7 @@ export class CaptureSession {
         };
         const annotations = this._marks.filter(mark => mark.tool !== 'redact' && markHitsCrop(mark, viewport));
         const layer = annotations.length ? renderPixbuf(annotations, viewport, w, h) : null;
-        if (this._requireEdit && !this._hasCropEdit(crop) && !masks.length && !(layer && hasInk(layer)))
+        if (!this._collage && this._requireEdit && !this._hasCropEdit(crop) && !masks.length && !(layer && hasInk(layer)))
             return null;
 
         // GNOME texture readback encodes a PNG in memory. Only the flattened
@@ -907,35 +1018,78 @@ export class CaptureSession {
             memory.close(null);
         }
         this._cancellable.set_error_if_cancelled();
-        return encodePng(flattenPixbuf(source, crop, layer, masks, this._board), this._cancellable);
+        return flattenPixbuf(source, crop, layer, masks, this._board && !this._collage);
+    }
+
+    _status(message) {
+        if (this._panel) {
+            this._panel.status(message);
+            this._overlay.grab_key_focus();
+            this._panel.box.opacity = this._exporting ? 185 : 255;
+        } else {
+            this._refresh(message);
+        }
+    }
+
+    async _confirm(copy = false) {
+        if (!this._collage)
+            return this._export(true, copy);
+        if (this._exporting || this._gesture || !this._crop)
+            return;
+
+        this._finishText(true, {refresh: false});
+        this._exporting = true;
+        this._refresh('Adding shot…');
+        try {
+            const shot = await this._render();
+            this._cancellable.set_error_if_cancelled();
+            const positions = this._collage.freeform?.positions;
+            const previous = positions?.get(this._collage.shots[this._slot]);
+            if (previous)
+                positions.set(shot, previous);
+            this._collage.shots[this._slot] = shot;
+        } catch (error) {
+            if (!this._cancellable.is_cancelled()) {
+                logError(error, 'Clipstencil could not capture a collage shot');
+                this._exporting = false;
+                this._refresh('Could not add shot. Try again.');
+            }
+            return;
+        }
+        this._exporting = false;
+        this._review();
     }
 
     async _export(save, copy) {
-        if (this._exporting || this._gesture || !this._crop)
+        if (this._exporting || this._gesture || (this._collage ? !this._panel : !this._crop))
             return;
         this._finishText(true, {refresh: false});
-        if (!this._canExport()) {
+        if (!this._panel && !this._canExport()) {
             this._refresh('Add a mark or adjust the crop first');
             return;
         }
         this._exporting = true;
-        this._refresh(save ? 'Saving…' : 'Copying…');
+        this._status(save ? 'Saving…' : 'Copying…');
         try {
             const lockdown = new Gio.Settings({schema_id: 'org.gnome.desktop.lockdown'});
             if (save && lockdown.get_boolean('disable-save-to-disk'))
                 throw new Error('Saving is disabled by system settings');
-            const bytes = await this._render();
+            const image = this._panel ? renderCollage(this._collage) : await this._render();
             this._cancellable.set_error_if_cancelled();
-            if (!bytes) {
+            if (!image) {
                 this._exporting = false;
                 this._refresh('Add a visible mark inside the crop');
                 return;
             }
-            const file = save ? await savePng(bytes, this._settings.get_string('save-directory'),
-                this._settings.get_string('filename-prefix'), this._cancellable) : null;
+            const format = save && this._panel ? this._collage.format : 'PNG';
+            const bytes = await encodeImage(image, this._cancellable, format);
+            const clipboard = copy && format !== 'PNG' ? await encodeImage(image, this._cancellable, 'PNG') : bytes;
+            this._cancellable.set_error_if_cancelled();
+            const file = save ? await saveImage(bytes, this._settings.get_string('save-directory'),
+                this._settings.get_string('filename-prefix'), format, this._cancellable) : null;
             this._cancellable.set_error_if_cancelled();
             if (copy)
-                St.Clipboard.get_default().set_content(St.ClipboardType.CLIPBOARD, 'image/png', bytes);
+                St.Clipboard.get_default().set_content(St.ClipboardType.CLIPBOARD, 'image/png', clipboard);
             this.destroy();
             Main.notify(TITLE, file
                 ? `${copy ? 'Saved and copied' : 'Saved'} ${file.get_basename()}` : 'Screenshot copied');
@@ -943,7 +1097,7 @@ export class CaptureSession {
             if (!this._cancellable.is_cancelled()) {
                 logError(error, 'Clipstencil export failed');
                 this._exporting = false;
-                this._refresh(save ? 'Save failed. Copy or retry.' : 'Copy failed. Try again.');
+                this._status(save ? 'Save failed. Copy or retry.' : 'Copy failed. Try again.');
             }
         }
     }
@@ -954,8 +1108,16 @@ export class CaptureSession {
         this._cancellable.cancel();
         Main.layoutManager.disconnect(this._monitorSignal);
         Main.sessionMode.disconnect(this._sessionSignal);
-        if (this._repaintId)
+        this._releaseOverlay();
+        this._collage = null;
+        this._onClose();
+    }
+
+    _releaseOverlay() {
+        if (this._repaintId) {
             GLib.Source.remove(this._repaintId);
+            this._repaintId = 0;
+        }
         if (this._grab) {
             Main.popModal(this._grab);
             global.display.set_cursor(Meta.Cursor.DEFAULT);
@@ -964,6 +1126,6 @@ export class CaptureSession {
         this._overlay = this._grab = this._texture = this._textEntry = this._textDraft = null;
         this._gesture = null;
         this._marks = this._undo = this._redo = [];
-        this._onClose();
+        this._panel = this._toolbar = this._preview = this._canvas = this._cursor = null;
     }
 }

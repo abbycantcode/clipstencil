@@ -83,6 +83,14 @@ export default class TestFixture extends Extension {
         const overlay = Main.layoutManager.uiGroup.get_children()
             .find(actor => actor.name === 'screenshotter-overlay');
         function find(actor) {
+            if (actor instanceof St.Widget && actor.accessible_name === label &&
+                (actor.has_style_class_name('screenshotter-preview-shot') ||
+                 actor.has_style_class_name('screenshotter-resize-grip') ||
+                 actor.has_style_class_name('screenshotter-guide') ||
+                 actor.has_style_class_name('screenshotter-free-board')))
+                return actor;
+            if (actor instanceof St.Entry && actor.accessible_name === label)
+                return actor;
             if (actor instanceof St.Button && (actor.accessible_name === label || actor.label === label))
                 return actor;
             for (const child of actor.get_children()) {

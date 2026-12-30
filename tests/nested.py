@@ -396,6 +396,344 @@ def full_screen():
     print("Full screen: shortcut, default edit requirement, toolbar drag and opt-in unedited copy passed.")
 
 
+def canvas_size():
+    call("Fixture", "b", False)
+    call("SeedClipboard")
+    time.sleep(0.3)
+    before = files()
+    key(PRINT, CONTROL)
+    wait_for(lambda: mapped_tool("Collage"))
+    key(ord("m"))
+
+    def choose(name):
+        click(wait_for(lambda: mapped_tool(name)))
+
+    def enter(axis, value):
+        choose("Canvas " + axis)
+        key(ord("a"), CONTROL)
+        for char in str(value):
+            key(ord(char))
+
+    assert not mapped_tool("Canvas size")
+    choose("Freeform")
+    choose("Canvas size")
+    choose("4:3")
+    choose("1:1")
+    choose("Apply canvas size")
+    for start, end in [((300, 120), (460, 200)), ((145, 170), (225, 210))]:
+        choose("Capture next")
+        drag(start, end)
+        key(ENTER)
+
+    choose("Canvas size")
+    choose("Automatic canvas")
+    choose("16:9")
+    enter("width", 320)
+    key(ENTER)
+    assert not mapped_tool("Canvas width")
+    wide = mapped_tool("Preview shot 2")
+    choose("Canvas size")
+    choose("Swap width and height")
+    key(ESCAPE)
+    assert mapped_tool("Preview shot 2") == wide
+    choose("Canvas size")
+    choose("Lock aspect ratio")
+    enter("height", 0)
+    key(ENTER)
+    assert mapped_tool("Canvas width") and files() == before
+    enter("height", 217)
+    choose("Apply canvas size")
+    choose("Horizontal")
+    choose("Freeform")
+    first = mapped_tool("Preview shot 1")
+    drag(mapped_tool("Preview shot 2"), mapped_tool("Collage canvas"))
+    assert mapped_tool("Preview shot 1") == first
+    assert files() == before and clipboard(TEXT) == b"test clipboard"
+    choose("Save collage")
+    output, = wait_for(lambda: files() - before)
+    image = load_png(output.read_bytes())
+    assert image.size == (320, 217), image.size
+    assert image.getpixel((160, 108)) == PINK
+    assert image.getpixel((65, 108)) == BLUE
+    print("Canvas size: presets, linked fields, cancel, validation, manual size, movement and export passed.")
+
+
+def freeform_collage():
+    call("Fixture", "b", False)
+    call("SeedClipboard")
+    time.sleep(0.3)
+    before = files()
+    key(PRINT, CONTROL)
+    wait_for(lambda: mapped_tool("Collage"))
+    key(ord("m"))
+
+    def choose(name):
+        click(wait_for(lambda: mapped_tool(name)))
+
+    choose("Freeform")
+    choose("Collage style")
+    choose("None")
+    key(ESCAPE)
+    for start, end in [((300, 120), (460, 200)), ((145, 170), (225, 210))]:
+        choose("Capture next")
+        drag(start, end)
+        key(ENTER)
+
+    first = mapped_tool("Preview shot 1")
+    second = mapped_tool("Preview shot 2")
+    x, y = mapped_tool("Collage canvas")
+    call("Move", "dd", *second)
+    time.sleep(0.08)
+    call("Button", "b", True)
+    time.sleep(0.08)
+    call("Move", "dd", x + 2, y - 2)
+    wait_for(lambda: mapped_tool("Vertical guide") and mapped_tool("Horizontal guide"))
+    call("Key", "ub", SHIFT, True)
+    wait_for(lambda: not mapped_tool("Vertical guide") and not mapped_tool("Horizontal guide"))
+    call("Key", "ub", SHIFT, False)
+    wait_for(lambda: mapped_tool("Vertical guide") and mapped_tool("Horizontal guide"))
+    key(ESCAPE)
+    call("Button", "b", False)
+    assert not mapped_tool("Vertical guide") and not mapped_tool("Horizontal guide")
+    assert mapped_tool("Preview shot 2") == second
+    choose("Snap to guides")
+    drag(second, (x + 4, y + 4))
+    moved = mapped_tool("Preview shot 2")
+    assert moved[0] > x + 2 and moved[1] > y + 2, (moved, x, y)
+    choose("Reset positions")
+    assert mapped_tool("Preview shot 2") == second
+    choose("Snap to guides")
+    call("Key", "ub", SHIFT, True)
+    drag(second, (x + 4, y + 4))
+    call("Key", "ub", SHIFT, False)
+    moved = mapped_tool("Preview shot 2")
+    assert moved[0] > x + 2 and moved[1] > y + 2
+    drag(moved, (x - 1, y - 2))
+    snapped = mapped_tool("Preview shot 2")
+    assert abs(snapped[0] - x) < 1.1 and abs(snapped[1] - y) < 1.1, (snapped, x, y)
+    assert mapped_tool("Preview shot 1") == first
+    choose("Horizontal")
+    choose("Freeform")
+    assert mapped_tool("Preview shot 2") == snapped
+    choose("Move earlier")
+    assert mapped_tool("Preview shot 1") == snapped
+    choose("Move later")
+    nw = mapped_tool("Resize shot NW")
+    se = mapped_tool("Resize shot SE")
+    # Keep the shot large enough that the grips still sit on its corners.
+    drag(se, tuple((a + b) / 2 for a, b in zip(se, snapped)))
+    anchored = mapped_tool("Resize shot NW")
+    assert all(abs(a - b) < 1.1 for a, b in zip(nw, anchored)), (nw, anchored)
+    choose("Reset shot size")
+    choose("Retake")
+    drag((145, 170), (225, 210))
+    key(ENTER)
+    assert wait_for(lambda: mapped_tool("Preview shot 2")) == snapped
+    assert files() == before and clipboard(TEXT) == b"test clipboard"
+    key(0xFF53)  # Right by 1
+    key(0xFF52, SHIFT)  # Up by 10
+    choose("Save collage")
+    output, = wait_for(lambda: files() - before)
+    image = load_png(output.read_bytes())
+    assert image.size == (284, 156), image.size
+    assert image.getpixel((102, 48)) != PINK
+    assert image.getpixel((103, 48)) == PINK
+    assert image.getpixel((182, 87)) == PINK
+    assert image.getpixel((183, 87)) != PINK
+    assert image.getpixel((60, 70)) == BLUE
+    assert image.getpixel((142, 78)) == PINK, "Guide appeared in export"
+    print("Freeform: drag, guides, cancel, snap toggle, Shift bypass, reset, nudge and export passed.")
+
+
+def resize_collage():
+    call("Fixture", "b", False)
+    call("SeedClipboard")
+    time.sleep(0.3)
+    before = files()
+    key(PRINT, CONTROL)
+    wait_for(lambda: mapped_tool("Collage"))
+    key(ord("m"))
+    for start, end in [((90, 120), (290, 220)), ((320, 130), (460, 210))]:
+        click(wait_for(lambda: mapped_tool("Capture next")))
+        drag(start, end)
+        key(ENTER)
+    click(wait_for(lambda: mapped_tool("Collage style")))
+    click(mapped_tool("None"))
+    click(mapped_tool("Preview shot 1"))
+
+    def grip(corner):
+        return wait_for(lambda: mapped_tool("Resize shot " + corner))
+
+    def bounds():
+        left, top = grip("NW")
+        right, bottom = grip("SE")
+        return right - left, bottom - top
+
+    width, height = bounds()
+    for corner in ("NE", "SW", "NW", "SE"):
+        start = grip(corner)
+        call("Move", "dd", *start)
+        wait_for(lambda: call("Cursor") == corner + "_RESIZE")
+        drag(start, mapped_tool("Preview shot 1"))
+        w, h = bounds()
+        assert abs(w - width / 2) < 3 and abs(h - height / 2) < 3, (corner, w, h)
+        if corner != "SE":
+            click(mapped_tool("Reset shot size"))
+            assert bounds() == (width, height)
+
+    # Drag out from a reduced size, then cancel without changing its scale.
+    start = grip("NW")
+    call("Move", "dd", *start)
+    time.sleep(0.05)
+    call("Button", "b", True)
+    time.sleep(0.05)
+    call("Move", "dd", start[0] - 60, start[1] - 20)
+    time.sleep(0.1)
+    assert bounds()[0] > w
+    key(ESCAPE)
+    call("Button", "b", False)
+    assert bounds() == (w, h) and mapped_tool("None")
+    click(mapped_tool("Preview shot 2"))
+    assert not mapped_tool("Reset shot size")
+    start = grip("NE")
+    drag(start, (start[0] + 28, start[1] - 16))
+    assert bounds()[0] > width * 0.8
+    click(mapped_tool("Reset shot size"))
+    drag(mapped_tool("Preview shot 1"), mapped_tool("Preview shot 2"))
+    assert mapped_tool("Reset shot size")
+    assert files() == before and clipboard(TEXT) == b"test clipboard"
+    click(mapped_tool("Save collage"))
+    output, = wait_for(lambda: files() - before)
+    image = load_png(output.read_bytes())
+    assert abs(image.width - 240) <= 2 and image.height == 80, image.size
+    assert image.getpixel((139, 45)) == BLUE
+    assert image.getpixel((190, 48)) == PINK
+    assert image.getpixel((185, 1)) != BLUE
+    print("Collage resizing: all corners, proportional scaling, reset, cancel, swap and saved pixels passed.")
+
+
+def collage():
+    call("Fixture", "b", False)
+    call("SeedClipboard")
+    time.sleep(0.3)
+    before = files()
+    key(PRINT, CONTROL)
+
+    def choose(name):
+        point = wait_for(lambda: mapped_tool(name))
+        click(point)
+
+    choose("Collage")
+    choose("Capture next")
+    drag((90, 120), (380, 320))
+    redact()
+    choose("Add shot")
+    assert mapped_tool("Preview shot 1") and not mapped_tool("Preview shot 2")
+    assert files() == before and clipboard(TEXT) == b"test clipboard"
+    choose("Switch apps")
+    call("Fixture", "b", True)
+    time.sleep(0.3)
+    key(PRINT, CONTROL)
+    wait_for(lambda: mapped_tool("Review collage"))
+    drag((90, 120), (380, 320))
+    key(ENTER)
+    choose("Collage style")
+    choose("None")
+    first, second = mapped_tool("Preview shot 1"), mapped_tool("Preview shot 2")
+    call("Move", "dd", *first)
+    wait_for(lambda: call("Cursor") == "MOVE_OR_RESIZE_WINDOW")
+    call("Button", "b", True)
+    time.sleep(0.1)
+    call("Move", "dd", *second)
+    time.sleep(0.1)
+    key(ESCAPE)
+    call("Button", "b", False)
+    assert mapped_tool("None"), "Escape closed Style during a drag"
+    drag(first, mapped_tool("Save collage"))
+    assert files() == before and clipboard(TEXT) == b"test clipboard"
+    drag(first, second)
+    choose("Save collage")
+    output, = wait_for(lambda: files() - before)
+    image = load_png(output.read_bytes())
+    assert image.size == (580, 200), image.size
+    assert image.getpixel((0, 0)) == (224, 208, 32)
+    assert image.getpixel((100, 65)) == PINK
+    assert image.getpixel((290, 0)) == BLUE
+    assert image.getpixel((390, 65)) == BLACK
+    assert clipboard(TEXT) == b"test clipboard"
+
+    selected_with_sentinel()
+    before = files()
+    choose("Add to collage")
+    choose("3 screenshots")
+    choose("Left")
+    style = mapped_tool("Collage style")
+    assert not mapped_tool("Dusk")
+    click(style)
+    assert mapped_tool("Collage style") == style, "Style toggle moved while opening"
+    choose("Dusk")
+    key(ESCAPE)
+    assert not mapped_tool("Dusk")
+    choose("Capture next")
+    drag((140, 160), (250, 225))
+    key(ENTER)
+    key(ENTER)
+    drag((90, 120), (200, 155))
+    key(ENTER)
+    choose("Move earlier")
+    drag(mapped_tool("Preview shot 1"), mapped_tool("Preview shot 3"))
+    choose("Copy PNG")
+    image = load_png(wait_for(clipboard))
+    assert image.size == (448, 283), image.size
+    assert image.getpixel((50, 140)) == PINK
+    assert image.getpixel((240, 30)) == BLUE
+    assert image.getpixel((141, 66)) == BLUE
+    assert image.getpixel((240, 130)) == PINK
+    assert files() == before
+    selected_with_sentinel()
+    key(ord("m"))
+    choose("6 screenshots")
+    choose("3 columns")
+    for i in range(5):
+        choose("Capture next")
+        if i == 0:
+            drag((140, 160), (240, 185))
+        else:
+            drag((100, 130), (200, 155))
+        key(ENTER)
+    click(mapped_tool("Preview shot 1"))
+    choose("Retake")
+    drag((100, 130), (200, 155))
+    key(ENTER)
+    choose("Collage style")
+    choose("None")
+    drag(mapped_tool("Preview shot 2"), mapped_tool("Preview shot 6"))
+    choose("JPEG")
+    photos = set(PICTURES.rglob("*.jpg"))
+    key(ENTER, SHIFT)
+    photo, = wait_for(lambda: set(PICTURES.rglob("*.jpg")) - photos)
+    with Image.open(photo) as jpeg:
+        assert jpeg.format == "JPEG" and jpeg.size == (300, 50)
+        for point, expected in [((150, 12), BLUE), ((250, 37), PINK)]:
+            assert all(abs(a - b) <= 4 for a, b in zip(jpeg.getpixel(point), expected))
+    if COPY_KEYS:
+        assert load_png(wait_for(clipboard)).size == (300, 50)
+    else:
+        assert clipboard(TEXT) == b"test clipboard"
+    assert files() == before
+
+    selected_with_sentinel()
+    key(ord("m"))
+    choose("Remove")
+    choose("Capture next")
+    key(ESCAPE)
+    key(ESCAPE)
+    key(ESCAPE)
+    assert files() == before and clipboard(TEXT) == b"test clipboard"
+    assert not mapped_tool("Cancel selection")
+    print("Collage: horizontal default, redaction, switching apps, preview drag and cancel, copy, six-shot JPEG grid, retake and cancel passed.")
+
+
 def clipstencil():
     selected_with_sentinel()
     assert not files() and clipboard(TEXT) == b"test clipboard", "Capture published the original"
@@ -451,6 +789,10 @@ def clipstencil():
     adjust_crop()
     focus_and_duplicate()
     full_screen()
+    canvas_size()
+    freeform_collage()
+    resize_collage()
+    collage()
 
     folder = output.parent
     folder.rename(folder.with_name("saved-backup"))
