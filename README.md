@@ -2,7 +2,7 @@
 
 Capture a region or a full screen, hide private details, and annotate the result in GNOME Shell. Press **Ctrl+Print** to start, then **M** to combine two to six screenshots into one image.
 
-[Download the extension](https://github.com/abbycantcode/clipstencil/releases/latest/download/clipstencil.shell-extension.zip) · [Demo video (MP4, 57 seconds)](docs/images/demo.mp4) · [Install](#install) · [Make a collage](#make-a-collage) · [Keyboard shortcuts](#keyboard-shortcuts)
+[Download the extension](https://github.com/abbycantcode/clipstencil/releases/latest/download/clipstencil.shell-extension.zip) · [Demo video (MP4, 57 seconds)][video] · [Install](#install) · [Make a collage](#make-a-collage) · [Keyboard shortcuts](#keyboard-shortcuts)
 
 ![A Clipstencil export showing the Python code for a pace calculation beside the terminal command and a chart of five kilometre splits.](docs/images/collage.png)
 
@@ -52,9 +52,9 @@ To recreate the example at the top, capture the code first, then the terminal an
 
 **Capturing another app?** Choose **Switch apps** in the preview, bring the next window forward, and press **Ctrl+Print** to resume. Clipstencil keeps the shots in memory until you export the finished image. Canceling the collage or locking the screen discards the session.
 
-[![A looping preview of swapping shots, changing the background, resizing the code, and aligning the chart on a Freeform canvas.](docs/images/demo.gif)](docs/images/demo.mp4)
+[![A looping preview of swapping shots, changing the background, resizing the code, and aligning the chart on a Freeform canvas.](docs/images/demo.gif)][video]
 
-[Watch the full captioned walkthrough](docs/images/demo.mp4) · [View the finished 1280 × 720 image](docs/images/freeform-export.png)
+[Download the captioned walkthrough (MP4)][video] · [View the finished 1280 × 720 image](docs/images/freeform-export.png)
 
 ### Arrange and resize
 
@@ -112,3 +112,5 @@ Open **Extensions → Clipstencil → Preferences** to change the save folder, f
 ## Contribute
 
 [Build and test locally](docs/development.md) · [Report a bug or propose a change](CONTRIBUTING.md) · [Report a privacy issue](SECURITY.md) · [GPL-2.0-or-later](LICENSE)
+
+[video]: https://raw.githubusercontent.com/abbycantcode/clipstencil/main/docs/images/demo.mp4
