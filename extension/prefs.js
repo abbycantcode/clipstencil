@@ -11,7 +11,7 @@ export default class ClipstencilPreferences extends ExtensionPreferences {
         const settings = this.getSettings();
         const page = new Adw.PreferencesPage({title: 'Clipstencil'});
         const group = new Adw.PreferencesGroup({
-            title: 'Save PNGs',
+            title: 'Save screenshots',
             description: 'By default, files go to Pictures/Screenshots and start with “Screenshot”.',
         });
         const folder = new Adw.EntryRow({title: 'Save folder path'});
@@ -53,7 +53,7 @@ export default class ClipstencilPreferences extends ExtensionPreferences {
 
         const editing = new Adw.PreferencesGroup({
             title: 'Capture and export',
-            description: 'Press Ctrl+Print, then drag to select a region or press Ctrl+A for the full screen.',
+            description: 'Press Ctrl+Print, then drag a region, press Ctrl+A for full screen or M for a collage.',
         });
         const board = new Adw.SwitchRow({
             title: 'Background board',
@@ -63,7 +63,7 @@ export default class ClipstencilPreferences extends ExtensionPreferences {
         editing.add(board);
         const requireEdit = new Adw.SwitchRow({
             title: 'Require an edit before export',
-            subtitle: 'Only allow saving or copying after adding a mark or adjusting the crop.',
+            subtitle: 'Add a mark, adjust the crop or combine at least two screenshots in a collage.',
         });
         settings.bind('require-edit', requireEdit, 'active', Gio.SettingsBindFlags.DEFAULT);
         editing.add(requireEdit);

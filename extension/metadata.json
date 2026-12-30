@@ -1,8 +1,8 @@
 {
   "uuid": "screenshotter@local",
   "name": "Clipstencil",
-  "description": "Press Ctrl+Print to capture a region or a full screen. Adjust the crop, spotlight details, add annotations and redact sensitive information before saving or copying a PNG. Captures stay in memory until export.",
+  "description": "Press Ctrl+Print to capture a region or full screen, or combine two to six screenshots in a collage. Crop, annotate and redact before saving or copying. Captures stay in memory until export.",
   "shell-version": ["46"],
   "settings-schema": "org.gnome.shell.extensions.screenshotter",
-  "version": 7
+  "version": 13
 }

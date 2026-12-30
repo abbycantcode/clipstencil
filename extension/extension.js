@@ -23,9 +23,9 @@ export default class Clipstencil extends Extension {
     }
 
     async _capture() {
-        if (this._session)
+        if (this._session && !this._session.paused)
             return;
-        const session = new CaptureSession(this._settings, () => {
+        const session = this._session ?? new CaptureSession(this._settings, () => {
             this._session = null;
         });
         this._session = session;

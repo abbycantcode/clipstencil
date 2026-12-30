@@ -20,6 +20,7 @@ jobs:
         run: |
           gjs -m tests/png.js
           gjs -m tests/marks.js
+          gjs -m tests/collage.js
       - name: Build and verify development, release and store ZIPs
         run: |
           builds=$(mktemp -d)

@@ -8,7 +8,7 @@ output=$(cd -- "$output" && pwd)
 staging=$(mktemp -d)
 trap 'rm -rf -- "$staging"' EXIT
 
-cp -- "$root"/extension/{metadata.json,extension.js,capture.js,crop.js,marks.js,png.js,toolbar.js,prefs.js,stylesheet.css} "$staging/"
+cp -- "$root"/extension/{metadata.json,extension.js,capture.js,collage.js,collagePanel.js,crop.js,marks.js,png.js,toolbar.js,prefs.js,stylesheet.css} "$staging/"
 cp -- "$root/LICENSE" "$staging/"
 cp -R -- "$root/extension/icons" "$staging/"
 mkdir -p "$staging/schemas"
@@ -59,7 +59,7 @@ fi
 
 mkdir -- "$staging/build"
 gnome-extensions pack --out-dir="$staging/build" \
-    --extra-source=capture.js --extra-source=crop.js --extra-source=marks.js --extra-source=png.js \
+    --extra-source=capture.js --extra-source=collage.js --extra-source=collagePanel.js --extra-source=crop.js --extra-source=marks.js --extra-source=png.js \
     --extra-source=toolbar.js --extra-source=icons --extra-source=LICENSE "$staging"
 mv -- "$staging/build/$uuid.shell-extension.zip" "$output/$archive"
 (
